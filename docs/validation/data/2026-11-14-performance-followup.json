@@ -1,0 +1,1054 @@
+{
+  "description": "PLAN-20261114-performance-followup 任务 1 基线原始测量（PERF_BASELINE 输出原样保留）",
+  "commit": "47b2527",
+  "records": [
+    {
+      "data": {
+        "scenes": [
+          {
+            "coldPeakFootprint": 191563048,
+            "stages": {
+              "afterUnannotatedRender": 224789824,
+              "afterInit": 191546664,
+              "afterAnnotatedRender": 258049392,
+              "afterUndoRender": 291308960
+            },
+            "warm": {
+              "count": 20,
+              "p95Ms": 0,
+              "meanMs": 0,
+              "minMs": 0,
+              "maxMs": 0,
+              "p50Ms": 0
+            },
+            "cold": {
+              "p95Ms": 12.279987335205078,
+              "count": 20,
+              "minMs": 2.14993953704834,
+              "p50Ms": 2.460002899169922,
+              "maxMs": 12.279987335205078,
+              "meanMs": 4.31789755821228
+            },
+            "closeCurve": [
+              {
+                "tMs": 0,
+                "footprint": 191546664
+              },
+              {
+                "tMs": 531.8479537963867,
+                "footprint": 157844776
+              },
+              {
+                "footprint": 157844776,
+                "tMs": 1030.8330059051514
+              },
+              {
+                "footprint": 158369064,
+                "tMs": 2035.612940788269
+              }
+            ],
+            "name": "4k-srgb"
+          },
+          {
+            "stages": {
+              "afterUndoRender": 822577024,
+              "afterInit": 424052248,
+              "afterUnannotatedRender": 556893840,
+              "afterAnnotatedRender": 689735432
+            },
+            "warm": {
+              "minMs": 0,
+              "maxMs": 0.0010728836059570312,
+              "count": 20,
+              "meanMs": 0.00010728836059570312,
+              "p95Ms": 0.0010728836059570312,
+              "p50Ms": 0
+            },
+            "cold": {
+              "meanMs": 16.636455059051514,
+              "p95Ms": 55.0379753112793,
+              "p50Ms": 11.306047439575195,
+              "count": 20,
+              "maxMs": 55.0379753112793,
+              "minMs": 8.120059967041016
+            },
+            "coldPeakFootprint": 424052248,
+            "closeCurve": [
+              {
+                "tMs": 0,
+                "footprint": 424052248
+              },
+              {
+                "footprint": 291276240,
+                "tMs": 504.77004051208496
+              },
+              {
+                "tMs": 1007.4599981307983,
+                "footprint": 291276240
+              },
+              {
+                "footprint": 291096016,
+                "tMs": 2013.1690502166748
+              }
+            ],
+            "name": "8k-srgb"
+          },
+          {
+            "coldPeakFootprint": 307643808,
+            "name": "1080p-alpha",
+            "stages": {
+              "afterUndoRender": 332678584,
+              "afterAnnotatedRender": 324339128,
+              "afterInit": 307643808,
+              "afterUnannotatedRender": 315983264
+            },
+            "closeCurve": [
+              {
+                "footprint": 307643808,
+                "tMs": 0
+              },
+              {
+                "footprint": 299222432,
+                "tMs": 504.36997413635254
+              },
+              {
+                "tMs": 1005.5990219116211,
+                "footprint": 299124128
+              },
+              {
+                "tMs": 2013.1820440292358,
+                "footprint": 299156896
+              }
+            ],
+            "cold": {
+              "minMs": 0.5109310150146484,
+              "p95Ms": 3.114938735961914,
+              "p50Ms": 0.7690191268920898,
+              "count": 20,
+              "maxMs": 3.114938735961914,
+              "meanMs": 1.1886894702911377
+            },
+            "warm": {
+              "minMs": 0,
+              "p95Ms": 0.0010728836059570312,
+              "maxMs": 0.0010728836059570312,
+              "meanMs": 0.00010132789611816406,
+              "p50Ms": 0,
+              "count": 20
+            }
+          },
+          {
+            "name": "asymmetric-3000x1200",
+            "warm": {
+              "maxMs": 0,
+              "meanMs": 0,
+              "p50Ms": 0,
+              "minMs": 0,
+              "count": 20,
+              "p95Ms": 0
+            },
+            "cold": {
+              "p95Ms": 11.353015899658203,
+              "meanMs": 2.17551589012146,
+              "minMs": 0.9579658508300781,
+              "count": 20,
+              "maxMs": 11.353015899658203,
+              "p50Ms": 1.540064811706543
+            },
+            "coldPeakFootprint": 327976352,
+            "stages": {
+              "afterUnannotatedRender": 342427064,
+              "afterAnnotatedRender": 356877776,
+              "afterUndoRender": 371312080,
+              "afterInit": 327976352
+            },
+            "closeCurve": [
+              {
+                "tMs": 0,
+                "footprint": 327976352
+              },
+              {
+                "tMs": 501.4948844909668,
+                "footprint": 313574816
+              },
+              {
+                "tMs": 1005.1209926605225,
+                "footprint": 313574816
+              },
+              {
+                "tMs": 2012.9039287567139,
+                "footprint": 313083296
+              }
+            ]
+          }
+        ]
+      },
+      "scene": "imageRender",
+      "meta": {
+        "build": "release",
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)"
+      }
+    },
+    {
+      "data": {
+        "scenes": [
+          {
+            "name": "srgb-1600x1000",
+            "sRGBBytesEqual": true,
+            "unannotatedOutput": {
+              "size": "1600x1000",
+              "colorSpace": "kCGColorSpaceDeviceRGB",
+              "alphaInfo": 1,
+              "bitsPerComponent": 8
+            },
+            "source": {
+              "colorSpace": "kCGColorSpaceSRGB",
+              "bitsPerComponent": 8,
+              "alphaInfo": 5,
+              "size": "1600x1000"
+            },
+            "annotatedFingerprint": "b069a7f5c3565389",
+            "undoneFingerprint": "9288607402f61bb1",
+            "unannotatedFingerprint": "9288607402f61bb1"
+          },
+          {
+            "name": "p3-1600x1000",
+            "source": {
+              "bitsPerComponent": 8,
+              "alphaInfo": 5,
+              "colorSpace": "kCGColorSpaceDisplayP3",
+              "size": "1600x1000"
+            },
+            "sRGBBytesEqual": true,
+            "unannotatedOutput": {
+              "size": "1600x1000",
+              "colorSpace": "kCGColorSpaceDeviceRGB",
+              "bitsPerComponent": 8,
+              "alphaInfo": 1
+            },
+            "annotatedFingerprint": "306dfb8b06fe11c5",
+            "undoneFingerprint": "bdfad0ae6843d3aa",
+            "unannotatedFingerprint": "bdfad0ae6843d3aa"
+          },
+          {
+            "sRGBBytesEqual": true,
+            "source": {
+              "alphaInfo": 0,
+              "colorSpace": "kCGColorSpaceGenericGrayGamma2_2",
+              "size": "1600x1000",
+              "bitsPerComponent": 8
+            },
+            "unannotatedFingerprint": "eb8343bcedbd35ae",
+            "name": "gray-1600x1000",
+            "annotatedFingerprint": "dffcc93dfa8d1ff6",
+            "unannotatedOutput": {
+              "alphaInfo": 1,
+              "bitsPerComponent": 8,
+              "colorSpace": "kCGColorSpaceDeviceRGB",
+              "size": "1600x1000"
+            },
+            "undoneFingerprint": "eb8343bcedbd35ae"
+          },
+          {
+            "unannotatedOutput": {
+              "size": "1600x1000",
+              "colorSpace": "kCGColorSpaceDeviceRGB",
+              "alphaInfo": 1,
+              "bitsPerComponent": 8
+            },
+            "unannotatedFingerprint": "e4f8aa835479aa4b",
+            "name": "srgb-alpha-1600x1000",
+            "annotatedFingerprint": "cd56f5fd4d869854",
+            "sRGBBytesEqual": true,
+            "source": {
+              "bitsPerComponent": 8,
+              "alphaInfo": 1,
+              "colorSpace": "kCGColorSpaceSRGB",
+              "size": "1600x1000"
+            },
+            "undoneFingerprint": "e4f8aa835479aa4b"
+          }
+        ]
+      },
+      "meta": {
+        "build": "release",
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "scene": "colorEquivalence"
+    },
+    {
+      "data": {
+        "scenes": [
+          {
+            "legacySchema": 2,
+            "count": 1000,
+            "openMs": {
+              "p95Ms": 46.25093936920166,
+              "maxMs": 46.25093936920166,
+              "meanMs": 43.824636936187744,
+              "count": 20,
+              "minMs": 42.601943016052246,
+              "p50Ms": 43.75600814819336
+            }
+          },
+          {
+            "count": 1000,
+            "openMs": {
+              "p95Ms": 43.537020683288574,
+              "maxMs": 43.537020683288574,
+              "meanMs": 31.022047996520996,
+              "minMs": 29.299020767211914,
+              "p50Ms": 30.33602237701416,
+              "count": 20
+            },
+            "legacySchema": 3
+          },
+          {
+            "legacySchema": 2,
+            "count": 10000,
+            "openMs": {
+              "meanMs": 486.18640899658203,
+              "p95Ms": 709.6849679946899,
+              "p50Ms": 469.7779417037964,
+              "minMs": 443.23599338531494,
+              "count": 20,
+              "maxMs": 709.6849679946899
+            }
+          },
+          {
+            "legacySchema": 3,
+            "count": 10000,
+            "openMs": {
+              "minMs": 306.58793449401855,
+              "meanMs": 317.9367005825043,
+              "p95Ms": 355.165958404541,
+              "count": 20,
+              "maxMs": 355.165958404541,
+              "p50Ms": 311.17498874664307
+            }
+          }
+        ]
+      },
+      "meta": {
+        "build": "release",
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "scene": "databaseMigration"
+    },
+    {
+      "data": {
+        "scenes": [
+          {
+            "cold": {
+              "matchingHitMs": 0.8389949798583984,
+              "groupsMs": 0.03910064697265625,
+              "compositeMs": 4.907011985778809,
+              "matchingMissMs": 0.3459453582763672,
+              "listMs": 4.557967185974121
+            },
+            "warm": {
+              "groups": {
+                "minMs": 0.012993812561035156,
+                "meanMs": 0.03624558448791504,
+                "p95Ms": 0.07104873657226562,
+                "count": 20,
+                "maxMs": 0.07104873657226562,
+                "p50Ms": 0.03898143768310547
+              },
+              "matchingMiss": {
+                "p95Ms": 1.0470151901245117,
+                "maxMs": 1.0470151901245117,
+                "meanMs": 0.4261612892150879,
+                "count": 20,
+                "minMs": 0.28395652770996094,
+                "p50Ms": 0.3540515899658203
+              },
+              "list": {
+                "maxMs": 6.283044815063477,
+                "meanMs": 4.473894834518433,
+                "p95Ms": 6.283044815063477,
+                "minMs": 3.8580894470214844,
+                "p50Ms": 4.205942153930664,
+                "count": 20
+              },
+              "matchingHit": {
+                "maxMs": 1.4200210571289062,
+                "meanMs": 0.7032930850982666,
+                "p50Ms": 0.6630420684814453,
+                "minMs": 0.5290508270263672,
+                "count": 20,
+                "p95Ms": 1.4200210571289062
+              },
+              "composite": {
+                "count": 20,
+                "minMs": 4.7119855880737305,
+                "p50Ms": 5.161046981811523,
+                "maxMs": 13.124942779541016,
+                "p95Ms": 13.124942779541016,
+                "meanMs": 5.964905023574829
+              }
+            },
+            "count": 1000
+          },
+          {
+            "cold": {
+              "groupsMs": 0.05602836608886719,
+              "matchingHitMs": 7.857084274291992,
+              "listMs": 43.437957763671875,
+              "compositeMs": 54.830074310302734,
+              "matchingMissMs": 5.344033241271973
+            },
+            "warm": {
+              "list": {
+                "count": 20,
+                "minMs": 41.83995723724365,
+                "p50Ms": 43.64204406738281,
+                "p95Ms": 53.59506607055664,
+                "maxMs": 53.59506607055664,
+                "meanMs": 44.37885284423828
+              },
+              "matchingHit": {
+                "meanMs": 8.215087652206421,
+                "p50Ms": 7.717013359069824,
+                "p95Ms": 14.606952667236328,
+                "count": 20,
+                "maxMs": 14.606952667236328,
+                "minMs": 7.287025451660156
+              },
+              "composite": {
+                "p50Ms": 52.43802070617676,
+                "count": 20,
+                "p95Ms": 69.801926612854,
+                "minMs": 49.757957458496094,
+                "maxMs": 69.801926612854,
+                "meanMs": 55.19184470176697
+              },
+              "matchingMiss": {
+                "meanMs": 5.2697718143463135,
+                "count": 20,
+                "minMs": 4.768013954162598,
+                "p95Ms": 6.968975067138672,
+                "maxMs": 6.968975067138672,
+                "p50Ms": 5.209922790527344
+              },
+              "groups": {
+                "maxMs": 0.0959634780883789,
+                "count": 20,
+                "p50Ms": 0.053048133850097656,
+                "meanMs": 0.05565285682678223,
+                "minMs": 0.03600120544433594,
+                "p95Ms": 0.0959634780883789
+              }
+            },
+            "count": 10000
+          }
+        ]
+      },
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "build": "release",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "scene": "search"
+    },
+    {
+      "data": {
+        "blockedMs": 455.01792430877686,
+        "gaps": [
+          21.39604091644287,
+          21.41702175140381,
+          21.399974822998047,
+          514.0260457992554
+        ],
+        "maxGapMs": 514.0260457992554
+      },
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "build": "release",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "scene": "firstOpenHeartbeat"
+    },
+    {
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)",
+        "build": "release"
+      },
+      "data": {
+        "curve": [
+          {
+            "phase": "render",
+            "round": 0,
+            "footprint": 154649944
+          },
+          {
+            "footprint": 154666328,
+            "phase": "render",
+            "round": 1
+          },
+          {
+            "round": 2,
+            "footprint": 154666328,
+            "phase": "render"
+          },
+          {
+            "phase": "render",
+            "footprint": 154666328,
+            "round": 3
+          },
+          {
+            "phase": "render",
+            "footprint": 154666328,
+            "round": 4
+          },
+          {
+            "round": 5,
+            "footprint": 154666328,
+            "phase": "render"
+          },
+          {
+            "footprint": 154666328,
+            "round": 6,
+            "phase": "render"
+          },
+          {
+            "phase": "render",
+            "footprint": 154666328,
+            "round": 7
+          },
+          {
+            "round": 8,
+            "phase": "render",
+            "footprint": 154666328
+          },
+          {
+            "round": 9,
+            "phase": "render",
+            "footprint": 154666328
+          },
+          {
+            "round": 10,
+            "phase": "render",
+            "footprint": 154666328
+          },
+          {
+            "footprint": 154666328,
+            "phase": "render",
+            "round": 11
+          },
+          {
+            "phase": "undoRender",
+            "footprint": 154666328,
+            "round": 0
+          },
+          {
+            "phase": "undoRender",
+            "footprint": 154666328,
+            "round": 1
+          },
+          {
+            "footprint": 154666328,
+            "round": 2,
+            "phase": "undoRender"
+          },
+          {
+            "footprint": 154666328,
+            "round": 3,
+            "phase": "undoRender"
+          },
+          {
+            "footprint": 154666328,
+            "phase": "undoRender",
+            "round": 4
+          },
+          {
+            "round": 5,
+            "phase": "undoRender",
+            "footprint": 154666328
+          },
+          {
+            "phase": "undoIdle",
+            "round": -1,
+            "footprint": 154617152
+          }
+        ]
+      },
+      "scene": "cacheLifetimeCycle",
+      "note": "任务2后（revision didSet 释放缓存）"
+    },
+    {
+      "scene": "cacheLifetimeCycle",
+      "data": {
+        "curve": [
+          {
+            "phase": "render",
+            "round": 0,
+            "footprint": 107660584
+          },
+          {
+            "phase": "render",
+            "footprint": 107676992,
+            "round": 1
+          },
+          {
+            "footprint": 107660584,
+            "phase": "render",
+            "round": 2
+          },
+          {
+            "round": 3,
+            "footprint": 107676992,
+            "phase": "render"
+          },
+          {
+            "footprint": 107660584,
+            "phase": "render",
+            "round": 4
+          },
+          {
+            "footprint": 107676992,
+            "phase": "render",
+            "round": 5
+          },
+          {
+            "round": 6,
+            "phase": "render",
+            "footprint": 107660584
+          },
+          {
+            "round": 7,
+            "footprint": 107676992,
+            "phase": "render"
+          },
+          {
+            "footprint": 107660584,
+            "phase": "render",
+            "round": 8
+          },
+          {
+            "phase": "render",
+            "footprint": 107676992,
+            "round": 9
+          },
+          {
+            "footprint": 107660584,
+            "round": 10,
+            "phase": "render"
+          },
+          {
+            "phase": "render",
+            "footprint": 107676992,
+            "round": 11
+          },
+          {
+            "footprint": 107660584,
+            "round": 0,
+            "phase": "undoRender"
+          },
+          {
+            "phase": "undoRender",
+            "footprint": 107676992,
+            "round": 1
+          },
+          {
+            "footprint": 107660584,
+            "round": 2,
+            "phase": "undoRender"
+          },
+          {
+            "phase": "undoRender",
+            "footprint": 107676992,
+            "round": 3
+          },
+          {
+            "phase": "undoRender",
+            "round": 4,
+            "footprint": 107660584
+          },
+          {
+            "phase": "undoRender",
+            "footprint": 107676992,
+            "round": 5
+          },
+          {
+            "phase": "undoIdle",
+            "round": -1,
+            "footprint": 107676992
+          }
+        ]
+      },
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)",
+        "build": "release"
+      },
+      "note": "任务2前对照（临时还原 didSet）"
+    },
+    {
+      "scene": "imageRender",
+      "meta": {
+        "build": "release",
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "data": {
+        "scenes": [
+          {
+            "stages": {
+              "afterInit": 124388576,
+              "afterUndoCacheCleared": 157598968,
+              "afterUndoRender": 157598968,
+              "afterUnannotatedRender": 124388576,
+              "afterAnnotatedRender": 157664552
+            },
+            "cold": {
+              "p50Ms": 0.0010728836059570312,
+              "p95Ms": 0.07605552673339844,
+              "meanMs": 0.004780292510986328,
+              "minMs": 0,
+              "maxMs": 0.07605552673339844,
+              "count": 20
+            },
+            "closeCurve": [
+              {
+                "tMs": 0,
+                "footprint": 157615352
+              },
+              {
+                "tMs": 529.9999713897705,
+                "footprint": 157648120
+              },
+              {
+                "tMs": 1029.5579433441162,
+                "footprint": 157648120
+              },
+              {
+                "tMs": 2042.5939559936523,
+                "footprint": 143918328
+              }
+            ],
+            "name": "4k-srgb",
+            "coldPeakFootprint": 124388576,
+            "warm": {
+              "meanMs": 0,
+              "p95Ms": 0,
+              "maxMs": 0,
+              "p50Ms": 0,
+              "count": 20,
+              "minMs": 0
+            }
+          },
+          {
+            "closeCurve": [
+              {
+                "tMs": 0,
+                "footprint": 276809120
+              },
+              {
+                "tMs": 500.4080533981323,
+                "footprint": 276809120
+              },
+              {
+                "footprint": 276809120,
+                "tMs": 1004.5310258865356
+              },
+              {
+                "footprint": 276809120,
+                "tMs": 2013.4329795837402
+              }
+            ],
+            "name": "8k-srgb",
+            "coldPeakFootprint": 143918328,
+            "stages": {
+              "afterUndoCacheCleared": 276809120,
+              "afterUndoRender": 276809120,
+              "afterAnnotatedRender": 276874704,
+              "afterInit": 143918328,
+              "afterUnannotatedRender": 143918328
+            },
+            "cold": {
+              "meanMs": 0.005221366882324219,
+              "count": 20,
+              "p95Ms": 0.02300739288330078,
+              "minMs": 0.0029802322387695312,
+              "p50Ms": 0.003933906555175781,
+              "maxMs": 0.02300739288330078
+            },
+            "warm": {
+              "meanMs": 0.00010132789611816406,
+              "minMs": 0,
+              "maxMs": 0.0010728836059570312,
+              "p95Ms": 0.0010728836059570312,
+              "p50Ms": 0,
+              "count": 20
+            }
+          },
+          {
+            "closeCurve": [
+              {
+                "footprint": 285099424,
+                "tMs": 0
+              },
+              {
+                "tMs": 504.8929452896118,
+                "footprint": 284919200
+              },
+              {
+                "tMs": 1008.6050033569336,
+                "footprint": 284689800
+              },
+              {
+                "footprint": 284689800,
+                "tMs": 2018.4530019760132
+              }
+            ],
+            "name": "1080p-alpha",
+            "coldPeakFootprint": 276809120,
+            "warm": {
+              "count": 20,
+              "minMs": 0,
+              "maxMs": 0.0010728836059570312,
+              "meanMs": 5.364418029785156e-05,
+              "p50Ms": 0,
+              "p95Ms": 0.0010728836059570312
+            },
+            "stages": {
+              "afterAnnotatedRender": 285132192,
+              "afterUndoRender": 285099424,
+              "afterUndoCacheCleared": 285099424,
+              "afterUnannotatedRender": 276809120,
+              "afterInit": 276809120
+            },
+            "cold": {
+              "minMs": 0.0029802322387695312,
+              "p50Ms": 0.0029802322387695312,
+              "maxMs": 0.02002716064453125,
+              "p95Ms": 0.02002716064453125,
+              "count": 20,
+              "meanMs": 0.004011392593383789
+            }
+          },
+          {
+            "warm": {
+              "count": 20,
+              "minMs": 0,
+              "p50Ms": 0,
+              "maxMs": 0,
+              "meanMs": 0,
+              "p95Ms": 0
+            },
+            "name": "asymmetric-3000x1200",
+            "coldPeakFootprint": 284689800,
+            "cold": {
+              "maxMs": 0.04303455352783203,
+              "p50Ms": 0.0029802322387695312,
+              "p95Ms": 0.04303455352783203,
+              "count": 20,
+              "meanMs": 0.005942583084106445,
+              "minMs": 0.0019073486328125
+            },
+            "stages": {
+              "afterUndoCacheCleared": 299091336,
+              "afterAnnotatedRender": 299140512,
+              "afterUnannotatedRender": 284689800,
+              "afterInit": 284689800,
+              "afterUndoRender": 299124104
+            },
+            "closeCurve": [
+              {
+                "footprint": 299124104,
+                "tMs": 0
+              },
+              {
+                "tMs": 505.98394870758057,
+                "footprint": 299124104
+              },
+              {
+                "footprint": 299124104,
+                "tMs": 1010.5409622192383
+              },
+              {
+                "tMs": 2021.1889743804932,
+                "footprint": 299124104
+              }
+            ]
+          }
+        ]
+      },
+      "note": "任务 3 后（无标注快路径复用源图；alpha 样本改为 clear+半透明构成）"
+    },
+    {
+      "data": {
+        "scenes": [
+          {
+            "name": "srgb-1600x1000",
+            "source": {
+              "bitsPerComponent": 8,
+              "colorSpace": "kCGColorSpaceSRGB",
+              "size": "1600x1000",
+              "alphaInfo": 5
+            },
+            "sRGBBytesEqual": true,
+            "annotatedFingerprint": "b069a7f5c3565389",
+            "undoneFingerprint": "9288607402f61bb1",
+            "unannotatedOutput": {
+              "colorSpace": "kCGColorSpaceSRGB",
+              "size": "1600x1000",
+              "bitsPerComponent": 8,
+              "alphaInfo": 5
+            },
+            "unannotatedFingerprint": "9288607402f61bb1"
+          },
+          {
+            "unannotatedOutput": {
+              "bitsPerComponent": 8,
+              "colorSpace": "kCGColorSpaceDisplayP3",
+              "size": "1600x1000",
+              "alphaInfo": 5
+            },
+            "undoneFingerprint": "bdfad0ae6843d3aa",
+            "unannotatedFingerprint": "bdfad0ae6843d3aa",
+            "name": "p3-1600x1000",
+            "source": {
+              "alphaInfo": 5,
+              "bitsPerComponent": 8,
+              "size": "1600x1000",
+              "colorSpace": "kCGColorSpaceDisplayP3"
+            },
+            "sRGBBytesEqual": true,
+            "annotatedFingerprint": "306dfb8b06fe11c5"
+          },
+          {
+            "undoneFingerprint": "eb8343bcedbd35ae",
+            "unannotatedFingerprint": "eb8343bcedbd35ae",
+            "unannotatedOutput": {
+              "bitsPerComponent": 8,
+              "alphaInfo": 0,
+              "colorSpace": "kCGColorSpaceGenericGrayGamma2_2",
+              "size": "1600x1000"
+            },
+            "name": "gray-1600x1000",
+            "annotatedFingerprint": "dffcc93dfa8d1ff6",
+            "source": {
+              "size": "1600x1000",
+              "colorSpace": "kCGColorSpaceGenericGrayGamma2_2",
+              "bitsPerComponent": 8,
+              "alphaInfo": 0
+            },
+            "sRGBBytesEqual": true
+          },
+          {
+            "sRGBBytesEqual": true,
+            "annotatedFingerprint": "e284ef0072af269e",
+            "unannotatedOutput": {
+              "alphaInfo": 1,
+              "colorSpace": "kCGColorSpaceSRGB",
+              "size": "1600x1000",
+              "bitsPerComponent": 8
+            },
+            "source": {
+              "bitsPerComponent": 8,
+              "colorSpace": "kCGColorSpaceSRGB",
+              "size": "1600x1000",
+              "alphaInfo": 1
+            },
+            "unannotatedFingerprint": "0938c18af917de8e",
+            "name": "srgb-alpha-1600x1000",
+            "undoneFingerprint": "0938c18af917de8e"
+          }
+        ]
+      },
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "build": "release",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "scene": "colorEquivalence",
+      "note": "任务 3 后（无标注快路径复用源图；alpha 样本改为 clear+半透明构成）"
+    },
+    {
+      "scene": "databaseMigration",
+      "meta": {
+        "cpu": "Apple M4 Pro",
+        "build": "release",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "data": {
+        "scenes": [
+          {
+            "legacySchema": 2,
+            "count": 1000,
+            "openMs": {
+              "p50Ms": 45.60494422912598,
+              "count": 20,
+              "maxMs": 49.64804649353027,
+              "meanMs": 45.56824564933777,
+              "p95Ms": 49.64804649353027,
+              "minMs": 43.33698749542236
+            }
+          },
+          {
+            "openMs": {
+              "minMs": 30.184030532836914,
+              "p95Ms": 37.09292411804199,
+              "meanMs": 31.68434500694275,
+              "count": 20,
+              "p50Ms": 31.33392333984375,
+              "maxMs": 37.09292411804199
+            },
+            "count": 1000,
+            "legacySchema": 3
+          },
+          {
+            "count": 10000,
+            "legacySchema": 2,
+            "openMs": {
+              "p50Ms": 473.7809896469116,
+              "count": 20,
+              "minMs": 450.3200054168701,
+              "meanMs": 472.4684953689575,
+              "p95Ms": 503.4029483795166,
+              "maxMs": 503.4029483795166
+            }
+          },
+          {
+            "count": 10000,
+            "legacySchema": 3,
+            "openMs": {
+              "meanMs": 323.0544328689575,
+              "p95Ms": 356.46605491638184,
+              "maxMs": 356.46605491638184,
+              "count": 20,
+              "minMs": 309.4679117202759,
+              "p50Ms": 322.78990745544434
+            }
+          }
+        ]
+      },
+      "note": "任务 4 后（迁移移至后台，耗时不变）"
+    },
+    {
+      "scene": "firstOpenHeartbeat",
+      "meta": {
+        "build": "release",
+        "cpu": "Apple M4 Pro",
+        "os": "Version 27.2.1 (Build 26B131)"
+      },
+      "data": {
+        "blockedMs": 505.6319236755371,
+        "maxGapMs": 564.195990562439,
+        "gaps": [
+          21.221041679382324,
+          21.435976028442383,
+          20.40696144104004,
+          564.195990562439
+        ]
+      },
+      "note": "任务 4 后（迁移移至后台，耗时不变）"
+    }
+  ]
+}
