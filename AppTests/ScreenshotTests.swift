@@ -5,6 +5,38 @@ import SwiftUI
 @testable import FastBudo
 
 @Suite(.serialized) struct ScreenshotTests {
+    @Test @MainActor func frozenDisplaysOverlapAndKeepSuccessfulFrames() async throws {
+        let bitmap = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 2, pixelsHigh: 2,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let image = try #require(bitmap.cgImage)
+        var active = 0, peak = 0
+        let frames = await ScreenshotController.freezeFrames(displayIDs: [1, 2, 3]) { id in
+            active += 1; peak = max(peak, active)
+            defer { active -= 1 }
+            try? await Task.sleep(for: .milliseconds(30))
+            return id == 2 ? nil : image
+        }
+        #expect(peak == 3, "各屏抓帧应重叠等待，而非逐屏串行")
+        #expect(Set(frames.keys) == [1, 3])
+        #expect(frames[1] === image && frames[3] === image)
+        #expect(active == 0)
+    }
+
+    @Test @MainActor func cancelledFreezeDoesNotStartCapture() async {
+        var calls = 0
+        let task = Task { @MainActor in
+            await ScreenshotController.freezeFrames(displayIDs: [1, 2]) { _ in
+                calls += 1
+                return nil
+            }
+        }
+        task.cancel()
+        let frames = await task.value
+        #expect(calls == 0)
+        #expect(frames.isEmpty)
+    }
+
     @Test @MainActor func regionActionsShowSelectionWithoutSystemCaptureDelay() async throws {
         for action in [CaptureAction.edit, .copy, .download] {
             let name = "RegionStartTests." + UUID().uuidString

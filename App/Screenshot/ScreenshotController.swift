@@ -257,6 +257,7 @@ enum CaptureAction: Equatable {
                     // 先在弹遮罩前冻结桌面帧（ScreenCaptureKit 一次性抓帧）：若不先抓，遮罩会进入抓帧而污染出图。
                     // 抓帧读取窗口服务器、不激活本应用，正在显示的右键菜单/浮窗保持原样，冻结帧既是背景（所见即所得）也是出图来源。
                     let frozenFrames = await freezeScreens()
+                    guard !stopped, !Task.isCancelled else { return }
                     region = await withCheckedContinuation { continuation in
                         let selector = ScreenshotRegionSelector { continuation.resume(returning: $0) }
                         selector.frozenFrames = frozenFrames
@@ -280,12 +281,14 @@ enum CaptureAction: Equatable {
                     let target = screens.indices.contains(number - 1) ? screens[number - 1] : nil
                     if let id = target?.displayID,
                        let frozen = await freezeScreens(restrictedTo: [id])[id] {
+                        guard !stopped, !Task.isCancelled else { return }
                         await finishCapturedImage(frozen, region: nil, action: selectedAction)
                         cleanupCapture()
                         return
                     }
                     // 冻结帧不含该显示器或无权限时回退系统 `-D` 抓取。
                 }
+                guard !stopped, !Task.isCancelled else { return }
                 let root = FileManager.default.temporaryDirectory.appendingPathComponent("fastbudo-capture-\(UUID().uuidString)", isDirectory: true)
                 try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
                                                         attributes: [.posixPermissions: 0o700])
@@ -368,20 +371,40 @@ enum CaptureAction: Equatable {
 /// 指定 `restrictedTo` 时只抓这些显示器（全屏截图只取目标屏），避免把其余各屏整帧一并驻留。
 private func freezeScreens(restrictedTo: Set<CGDirectDisplayID>? = nil) async -> [CGDirectDisplayID: CGImage] {
     guard let content = try? await SCShareableContent.current else { return [:] }
-    var frames: [CGDirectDisplayID: CGImage] = [:]
-    for display in content.displays where restrictedTo == nil || restrictedTo!.contains(display.displayID) {
-        // 每个显示器单独配置并按原生像素宽高抓帧；共用配置或留默认宽高会让副屏帧尺寸与屏幕不匹配，
-        // 造成背景/裁剪比例错位与留白（多显示器尤其明显）。
+    let displays = Dictionary(uniqueKeysWithValues: content.displays
+        .filter { restrictedTo == nil || restrictedTo!.contains($0.displayID) }
+        .map { ($0.displayID, $0) })
+    return await Self.freezeFrames(displayIDs: Array(displays.keys)) { id in
+        guard let display = displays[id] else { return nil }
+        // 各屏独立配置尺寸，保持背景与裁剪坐标一致。
         let config = SCStreamConfiguration()
         config.showsCursor = false
         config.width = display.width
         config.height = display.height
-        guard let image = try? await SCScreenshotManager.captureImage(
+        return try? await SCScreenshotManager.captureImage(
             contentFilter: SCContentFilter(display: display, excludingWindows: []),
-            configuration: config) else { continue }
-        frames[display.displayID] = image
+            configuration: config)
     }
-    return frames
+}
+
+/// 聚合各屏冻结帧；失败的屏幕保持缺帧，由既有系统截图路径兜底。
+static func freezeFrames(displayIDs: [CGDirectDisplayID],
+                         capture: @escaping @MainActor @Sendable (CGDirectDisplayID) async -> CGImage?) async -> [CGDirectDisplayID: CGImage] {
+    await withTaskGroup(of: (CGDirectDisplayID, CGImage?).self) { group in
+        // 各屏等待系统抓帧可重叠；不等上一屏返回才请求下一屏。
+        for id in displayIDs {
+            group.addTask {
+                guard !Task.isCancelled else { return (id, nil) }
+                let image = await capture(id)
+                return (id, Task.isCancelled ? nil : image)
+            }
+        }
+        var frames: [CGDirectDisplayID: CGImage] = [:]
+        for await (id, image) in group {
+            if let image { frames[id] = image }
+        }
+        return Task.isCancelled ? [:] : frames
+    }
 }
 
 /// 把「显示器抓取坐标（主屏左上原点）」的选区换算为该屏像素矩形；选区越出该屏图像返 nil。
