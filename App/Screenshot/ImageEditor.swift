@@ -109,7 +109,10 @@ enum EditorLayout {
     var message = "选择工具后在图片上拖动；文字工具在点击处添加文字。"
     private(set) var annotations: [ImageAnnotation] = []
     private(set) var undone: [ImageAnnotation] = []
-    private(set) var revision = 0
+    /// revision 变化即失效旧缓存：单一失效点覆盖新增、撤销、重做、移动与文字缩放。
+    private(set) var revision = 0 {
+        didSet { renderCache = nil }
+    }
     private var renderCache: (revision: Int, image: NSImage)?
 
     init(image: NSImage) {
@@ -162,6 +165,14 @@ enum EditorLayout {
     /// 原影像素坐标下的完整渲染；同一 revision 的画布预览、复制、保存与贴图共用一份结果。
     func rendered() throws -> NSImage {
         if let renderCache, renderCache.revision == revision { return renderCache.image }
+        // 无标注导出即源图像素，直接复用避免再画一次全尺寸画布；基线确认 8bpc 的
+        // sRGB/P3/灰度/透明在公共 sRGB 空间与重绘输出字节相等。16bpc 等未测位深
+        // 保留原路径，维持「转换为 8bit DeviceRGB 输出」的既有语义。
+        if annotations.isEmpty, let source, source.bitsPerComponent == 8 {
+            let image = NSImage(cgImage: source, size: size)
+            renderCache = (revision, image)
+            return image
+        }
         guard let source,
               let context = CGContext(data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { throw ClipError.invalid }

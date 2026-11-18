@@ -3,6 +3,11 @@ import SwiftUI
 import Testing
 @testable import FastBudo
 
+/// ImageEditorModel 的 revision 写入点，用于参数化缓存释放回归。
+enum CacheMutation: CaseIterable {
+    case append, undo, redo, translate, setTextSize
+}
+
 @Suite(.serialized) @MainActor struct ImageEditorTests {
     @Test func inlineDragMovesSelectionWithoutMovingDesktopOrDrawing() throws {
         let model = ImageEditorModel(image: try fixture())
@@ -285,6 +290,164 @@ import Testing
         #expect(try model.rendered() === first)
         model.append(ImageAnnotation(tool: .rectangle, points: [CGPoint(x: 10, y: 10), CGPoint(x: 20, y: 20)]))
         #expect(try model.rendered() !== first)
+    }
+
+    /// 无标注导出即源图本身：不重绘全尺寸画布，重复调用返回同一对象。
+    @Test func unannotatedRenderReusesSourcePixels() throws {
+        let model = ImageEditorModel(image: try fixture())
+        let result = try model.rendered()
+        var rect = CGRect(origin: .zero, size: result.size)
+        let pixels = try #require(result.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        #expect(pixels === model.source)
+        #expect(result.size == model.size)
+        #expect(try model.rendered() === result)
+    }
+
+    /// 撤销至空白后恢复复用源图；重做回到有标注渲染，再撤销得到相同内容的空白结果。
+    @Test func unannotatedAfterUndoReusesSourceAgain() throws {
+        let model = ImageEditorModel(image: try fixture())
+        let mark = ImageAnnotation(tool: .rectangle, points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40)])
+        model.append(mark)
+        let annotated = try model.rendered()
+        model.undo()
+        let blank = try model.rendered()
+        var rect = CGRect(origin: .zero, size: blank.size)
+        #expect(try #require(blank.cgImage(forProposedRect: &rect, context: nil, hints: nil)) === model.source)
+        model.redo()
+        let redone = try model.rendered()
+        #expect(redone !== blank, "重做后应回到有标注渲染")
+        model.undo()
+        let blankAgain = try model.rendered()
+        var rectAgain = CGRect(origin: .zero, size: blankAgain.size)
+        // revision 已变化，缓存不跨 revision 复用；但无标注快路径再次复用同一源图。
+        #expect(try #require(blankAgain.cgImage(forProposedRect: &rectAgain, context: nil, hints: nil)) === model.source)
+        let blankBytes = try EditorFixtures.sRGBBytes(try #require(blank.cgImage(forProposedRect: &rect, context: nil, hints: nil)))
+        let blankAgainBytes = try EditorFixtures.sRGBBytes(try #require(blankAgain.cgImage(forProposedRect: &rectAgain, context: nil, hints: nil)))
+        #expect(blankAgainBytes == blankBytes, "再次撤销后的空白结果内容一致")
+        let annotatedBytes = try EditorFixtures.sRGBBytes(try #require(annotated.cgImage(forProposedRect: &rect, context: nil, hints: nil)))
+        let redoneBytes = try EditorFixtures.sRGBBytes(try #require(redone.cgImage(forProposedRect: &rect, context: nil, hints: nil)))
+        #expect(redoneBytes == annotatedBytes, "重做后的内容回到有标注版本")
+    }
+
+    /// 颜色空间与 Retina 变体的无标注输出保持源图身份、尺寸与方向。
+    @Test(arguments: [
+        ("srgb", false, CGFloat(1)), ("p3", false, 1), ("gray", false, 1),
+        ("alpha", true, 1), ("retina-alpha", true, 2),
+    ])
+    func unannotatedRenderKeepsSourceIdentity(_ space: String, _ alpha: Bool, _ pointScale: CGFloat) throws {
+        let colorSpace: CGColorSpace = switch space {
+        case "p3": CGColorSpace(name: CGColorSpace.displayP3)!
+        case "gray": CGColorSpace(name: CGColorSpace.genericGrayGamma2_2)!
+        default: CGColorSpace(name: CGColorSpace.sRGB)!
+        }
+        let image = try EditorFixtures.image(width: 160, height: 120, space: colorSpace, alpha: alpha, pointScale: pointScale)
+        let model = ImageEditorModel(image: image)
+        let result = try model.rendered()
+        var rect = CGRect(origin: .zero, size: result.size)
+        let pixels = try #require(result.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        #expect(pixels === model.source)
+        #expect(pixels.width == 160 && pixels.height == 120)
+        let rep = try #require(NSBitmapImageRep(cgImage: pixels))
+        if space != "gray" {
+            // 方向：合成样本 CG 底部红带、顶部蓝带；colorAt 以图像顶部为 y=0，顶蓝底红。
+            // 蓝带转 deviceRGB 后 red≈0.2、红带 blue≈0.13，按主导通道断言。
+            let top = try #require(rep.colorAt(x: 80, y: 5)?.usingColorSpace(.deviceRGB))
+            let bottom = try #require(rep.colorAt(x: 80, y: 114)?.usingColorSpace(.deviceRGB))
+            #expect(top.blueComponent > 0.9 && top.blueComponent > top.redComponent)
+            #expect(bottom.redComponent > 0.9 && bottom.redComponent > bottom.blueComponent)
+        }
+        if alpha {
+            // 左上角半透明补丁位于 rep 顶部半部（CG 上半），保持 alpha≈0.5。
+            let patched = try #require(rep.colorAt(x: 20, y: 30)?.usingColorSpace(.deviceRGB))
+            #expect(patched.alphaComponent > 0.3 && patched.alphaComponent < 0.7)
+        }
+    }
+
+    /// 实际贴图按钮：onPin 收到的图像保持源影像素尺寸、方向与透明通道。
+    @Test func pinButtonDeliversSourceEquivalentImage() async throws {
+        let board = NSPasteboard.withUniqueName()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        var pinned: NSImage?
+        let view = NSHostingView(rootView: ImageEditor(image: try EditorFixtures.image(width: 160, height: 120, alpha: true),
+            window: window, pasteboard: board, onPin: { pinned = $0 }, onClose: {}))
+        defer { window.orderOut(nil); window.contentView = nil; board.releaseGlobally() }
+        window.contentView = view; window.orderFront(nil); view.layoutSubtreeIfNeeded()
+        NSApp.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+        try await Task.sleep(for: .milliseconds(150))
+        _ = try #require(control(view, label: "贴到屏幕")).perform(NSSelectorFromString("accessibilityPerformPress"))
+        for _ in 0..<100 where pinned == nil { try await Task.sleep(for: .milliseconds(10)) }
+        let image = try #require(pinned)
+        var rect = CGRect(origin: .zero, size: image.size)
+        let pixels = try #require(image.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        #expect(pixels.width == 160 && pixels.height == 120)
+        let rep = try #require(NSBitmapImageRep(cgImage: pixels))
+        let patched = try #require(rep.colorAt(x: 20, y: 30)?.usingColorSpace(.deviceRGB))
+        #expect(patched.alphaComponent > 0.3 && patched.alphaComponent < 0.7)
+        let bottom = try #require(rep.colorAt(x: 80, y: 114)?.usingColorSpace(.deviceRGB))
+        #expect(bottom.redComponent > 0.9)
+    }
+
+    /// 标注变更后模型不得继续持有旧的全尺寸结果；已取得的引用靠自身强引用保持有效。
+    @Test func annotationChangeReleasesCachedResult() throws {
+        let model = ImageEditorModel(image: try fixture())
+        weak var previous: NSImage?
+        try autoreleasepool {
+            previous = try model.rendered()
+        }
+        #expect(previous != nil)
+        model.append(ImageAnnotation(tool: .rectangle,
+            points: [CGPoint(x: 10, y: 10), CGPoint(x: 20, y: 20)]))
+        #expect(previous == nil)
+    }
+
+    /// 覆盖全部 revision 写入点：每种变更先建缓存，变更后旧对象不再被模型持有。
+    @Test(arguments: [CacheMutation.append, .undo, .redo, .translate, .setTextSize])
+    func mutationReleasesPreviousRender(_ mutation: CacheMutation) throws {
+        let model = ImageEditorModel(image: try textFixture())
+        let rectangle = ImageAnnotation(tool: .rectangle, points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40)])
+        let text = ImageAnnotation(tool: .text, points: [CGPoint(x: 40, y: 30), CGPoint(x: 160, y: 90)], text: "缓存")
+        switch mutation {
+        case .append: break
+        case .undo: model.append(rectangle)
+        case .redo:
+            model.append(rectangle)
+            model.undo()
+        case .translate: model.append(text)
+        case .setTextSize: model.append(text)
+        }
+        weak var observed: NSImage?
+        try autoreleasepool { observed = try model.rendered() }
+        #expect(observed != nil, "\(mutation) 之前缓存应存在")
+        switch mutation {
+        case .append: model.append(rectangle)
+        case .undo: model.undo()
+        case .redo: model.redo()
+        case .translate: model.translate(0, by: CGSize(width: 10, height: 10))
+        case .setTextSize: model.setTextSize(at: 0, box: CGRect(x: 20, y: 20, width: 80, height: 50))
+        }
+        #expect(observed == nil, "\(mutation) 之后旧渲染结果应被释放")
+    }
+
+    /// 已取得的导出结果在标注变更后仍然有效（快照不丢），下一次导出反映新 revision。
+    @Test func exportSnapshotSurvivesAnnotationChange() async throws {
+        let model = ImageEditorModel(image: try fixture())
+        let mark = ImageAnnotation(tool: .rectangle, points: [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40)])
+        model.append(mark)
+        let first = try await model.png()
+        let snapshot = try model.rendered()
+        var rect = CGRect(origin: .zero, size: snapshot.size)
+        let snapshotPixels = try #require(snapshot.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        model.append(ImageAnnotation(tool: .text, points: [CGPoint(x: 20, y: 20)], text: "第二笔"))
+        #expect(try model.rendered() !== snapshot, "新 revision 必须得到新渲染结果")
+        let single = ImageEditorModel(image: try fixture())
+        single.append(mark)
+        let singleRendered = try single.rendered()
+        let singlePixels = try #require(singleRendered.cgImage(forProposedRect: &rect, context: nil, hints: nil))
+        #expect(try EditorFixtures.sRGBBytes(snapshotPixels) == EditorFixtures.sRGBBytes(singlePixels),
+                "已取得的导出快照不因标注变更而改变内容")
+        #expect(try await model.png() != first, "下一次导出必须使用新 revision")
     }
 
     @Test func backdropReusesDisplayImageUntilSizeChangesSignificantly() throws {
