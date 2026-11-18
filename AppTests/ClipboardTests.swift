@@ -2,7 +2,14 @@ import AppKit
 import SwiftUI
 import Testing
 import SQLite3
+import Observation
+import Synchronization
 @testable import FastBudo
+
+/// 心跳间隔记录器；读写都在主 actor 上，无需加锁。
+@MainActor final class HeartbeatRecorder {
+    var gaps: [Double] = []
+}
 
 struct ClipboardStoreTests {
     func store() throws -> (ClipboardStore, URL) {
@@ -502,6 +509,114 @@ struct ClipboardStoreTests {
 }
 
 @MainActor @Suite(.serialized) struct ClipboardInteractionTests {
+    /// 首次访问失败（目录被文件占用）后删除障碍可重试；防止异步化改造引入一次性失败。
+    @Test func databaseOpeningCanRetryAfterFailure() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: root) }
+        try Data([0]).write(to: root)
+        let controller = ClipboardController(board: board, directory: root)
+        await controller.reload()
+        #expect(controller.items.isEmpty)
+        try FileManager.default.removeItem(at: root)
+        let db = try ClipboardStore(directory: root)
+        let id = try db.capture(.text("初始化重试"), source: "Tests", policy: .standard)
+        await controller.reload()
+        #expect(controller.items.map(\.id) == [id])
+    }
+
+    /// 主线程响应回归：旧实现首次 reload 在主线程同步迁移旧库，心跳停摆；
+    /// 新实现初始化在后台执行，初始化期间心跳继续。以事件先后为断言，超时只作失败保护。
+    @Test func firstReloadKeepsMainResponsiveDuringMigration() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: root) }
+        // 构造 1 万条 schema 2 旧库：迁移含逐行解码与重哈希，基线同步耗时数百毫秒。
+        let seed = ClipboardController(board: board, directory: root)
+        await seed.reload()
+        seed.stop()
+        var raw: OpaquePointer?
+        let path = root.appendingPathComponent("clipboard.sqlite").path
+        #expect(sqlite3_open(path, &raw) == SQLITE_OK)
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        var insert: OpaquePointer?
+        #expect(sqlite3_prepare_v2(raw, "INSERT INTO clips (id, meta, payload, hash, search, bytes, used, pinned, protected, kind) VALUES(?,?,?,?,?,?,?,?,?,?)", -1, &insert, nil) == SQLITE_OK)
+        sqlite3_exec(raw, "BEGIN", nil, nil, nil)
+        let body = "合成记录正文" + String(repeating: "会议内容词", count: 20)
+        for index in 0..<9999 {
+            var item = ClipboardItem(kind: .text, preview: "批量 \(index)", source: "Tests")
+            item.used = Date(timeIntervalSinceNow: -Double(index))
+            let meta = try JSONEncoder().encode(item)
+            let payload = try JSONEncoder().encode(ClipPayload.text(body + " #\(index)"))
+            let search = item.title + "\n" + body + " #\(index)"
+            sqlite3_bind_text(insert, 1, item.id.uuidString, -1, transient)
+            meta.withUnsafeBytes { sqlite3_bind_blob(insert, 2, $0.baseAddress, Int32(meta.count), transient) }
+            payload.withUnsafeBytes { sqlite3_bind_blob(insert, 3, $0.baseAddress, Int32(payload.count), transient) }
+            sqlite3_bind_text(insert, 4, "row-\(index)", -1, transient)
+            sqlite3_bind_text(insert, 5, search, -1, transient)
+            sqlite3_bind_int64(insert, 6, Int64(meta.count + payload.count + search.utf8.count))
+            sqlite3_bind_double(insert, 7, item.used.timeIntervalSince1970)
+            sqlite3_bind_int(insert, 8, 0); sqlite3_bind_int(insert, 9, 0)
+            sqlite3_bind_text(insert, 10, "text", -1, transient)
+            #expect(sqlite3_step(insert) == SQLITE_DONE)
+            sqlite3_reset(insert)
+        }
+        sqlite3_exec(raw, "COMMIT", nil, nil, nil)
+        sqlite3_finalize(insert)
+        let downgrade = "DROP INDEX IF EXISTS clip_order; ALTER TABLE clips DROP COLUMN used; "
+            + "ALTER TABLE clips DROP COLUMN pinned; ALTER TABLE clips DROP COLUMN protected; "
+            + "ALTER TABLE clips DROP COLUMN kind; PRAGMA user_version=2;"
+        #expect(sqlite3_exec(raw, downgrade, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(raw)
+
+        // 心跳每 20 ms 一次；首次 reload 触发后台迁移。旧实现初始化期间主线程无法执行心跳。
+        let recorder = HeartbeatRecorder()
+        let heartbeat = Task { @MainActor in
+            var last = Date()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+                let now = Date()
+                recorder.gaps.append(now.timeIntervalSince(last) * 1000)
+                last = now
+            }
+        }
+        try await Task.sleep(for: .milliseconds(80))
+        let controller = ClipboardController(board: board, directory: root)
+        await controller.reload()
+        heartbeat.cancel()
+        await heartbeat.value
+        #expect(controller.items.count == 9999, "items=\(controller.items.count) message=\(controller.message)")
+        // 初始化期间心跳必须继续：同步迁移基线中 20ms 心跳会出现约数百毫秒的间隔。
+        #expect((recorder.gaps.max() ?? 0) < 200, "迁移期间主线程心跳不应停摆，最大间隔 \(recorder.gaps.max() ?? 0)ms")
+    }
+
+    /// 并发首次访问只初始化一次；最终状态一致、无锁错误。
+    @Test func concurrentFirstReloadInitializesOnce() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: root) }
+        let db = try ClipboardStore(directory: root)
+        var ids: [UUID] = []
+        for index in 0..<20 { ids.append(try db.capture(.text("并发 \(index)"), source: "Tests", policy: .standard)) }
+        let controller = ClipboardController(board: board, directory: root)
+        var tasks: [Task<Void, Never>] = []
+        for _ in 0..<20 {
+            tasks.append(Task { @MainActor in
+                await controller.reload()
+                if let request = controller.selected ?? controller.items.first?.id {
+                    controller.selected = request
+                    await controller.loadDetail()
+                }
+            })
+        }
+        for task in tasks { await task.value }
+        #expect(controller.items.count == 20)
+        #expect(Set(controller.items.map(\.id)) == Set(ids))
+    }
+
     @Test func invalidRowDatesNeverOverflow() {
         let now = Date()
         for stamp in [-1e300, 1e300, Double.nan, Double.infinity, -Double.infinity] {
@@ -540,6 +655,45 @@ struct ClipboardStoreTests {
         #expect(controller.visible.isEmpty)
         controller.kind = ""; controller.section = "全部"
         #expect(controller.visible.count == 2)
+    }
+
+    @Test func unchangedFilteredResultsDoNotInvalidateList() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let controller = ClipboardController(board: board)
+        var shown = ClipboardItem(kind: .text, preview: "可见记录", source: "Tests")
+        shown.favorite = true
+        let hidden = ClipboardItem(kind: .text, preview: "筛选外记录", source: "Tests")
+        controller.items = [shown, hidden]
+        controller.section = "收藏"
+        let invalidated = Mutex(false)
+        withObservationTracking {
+            _ = controller.visible
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        controller.items = [shown, hidden]
+        controller.items[1].preview = "筛选外内容更新"
+        controller.group = ""
+        #expect(!invalidated.withLock { $0 })
+        controller.items[0].preview = "可见内容更新"
+        #expect(invalidated.withLock { $0 })
+        #expect(controller.visible.first?.preview == "可见内容更新")
+    }
+
+    @Test func statusMessageDoesNotInvalidatePanel() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let controller = ClipboardController(board: board)
+        let panel = ClipboardPanel(controller: controller)
+        let invalidated = Mutex(false)
+        withObservationTracking {
+            _ = panel.body
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        controller.message = "已记录 · 合成内容"
+        #expect(!invalidated.withLock { $0 })
     }
 
     @Test func repeatedVisibleReadsBenchmark() {
@@ -597,6 +751,50 @@ struct ClipboardStoreTests {
         controller.query = ""
         await controller.reload()
         #expect(controller.visible.map(\.id) == [id])
+    }
+
+    /// 搜索期间的数据写入（删除/改分类/复制/导入）不得留下过期结果；
+    /// 最终状态与独立完整刷新对照。searchOnly 快照必须随写入失效。
+    @Test func searchDuringWritesKeepsResultsFresh() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally(); try? FileManager.default.removeItem(at: root) }
+        let db = try ClipboardStore(directory: root)
+        let keep = try db.capture(.text("会议纪要甲"), source: "Tests", policy: .standard)
+        let removed = try db.capture(.text("会议纪要乙"), source: "Tests", policy: .standard)
+        let controller = ClipboardController(board: board, directory: root)
+        await controller.reload()
+        #expect(controller.items.count == 2)
+        // 串行等待每个 work 完成（loading 门控拒绝并发操作），搜索请求与其交错。
+        func runWork(_ body: @escaping @Sendable (ClipboardStore) throws -> Void) async {
+            controller.work(body)
+            while controller.loading { try? await Task.sleep(for: .milliseconds(10)) }
+        }
+        let backup = root.appendingPathComponent("import.json")
+        let other = try ClipboardStore(directory: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        let imported = try other.capture(.text("会议纪要丙"), source: "Tests", policy: .standard)
+        try other.exportBackup(to: backup)
+        controller.query = "会议"
+        let searchTask = Task { await controller.reload(searchOnly: true) }
+        await runWork { try $0.delete([removed]) }
+        await runWork { try $0.update(keep, group: "工作") }
+        try await Task.sleep(for: .milliseconds(30))
+        await runWork { try $0.importBackup(from: backup, policy: .standard) }
+        await searchTask.value
+        controller.copy(keep)
+        while controller.copying { try? await Task.sleep(for: .milliseconds(10)) }
+        controller.query = ""
+        await controller.reload()
+        // 对照：独立完整刷新的最终状态。
+        let reference = ClipboardController(board: board, directory: root)
+        await reference.reload()
+        #expect(Set(controller.items.map(\.id)) == Set(reference.items.map(\.id)))
+        #expect(controller.items.contains(where: { $0.id == imported }))
+        #expect(!controller.items.contains(where: { $0.id == removed }))
+        #expect(controller.items.first(where: { $0.id == keep })?.group == "工作")
+        controller.hide()
+        await controller.reload()
+        #expect(controller.items.count == reference.items.count)
     }
 
     @Test func pausedTimerKeepsShortcutAndSkipsOldContent() async throws {

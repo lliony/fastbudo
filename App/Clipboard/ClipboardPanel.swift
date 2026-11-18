@@ -11,8 +11,6 @@ struct ClipboardPanel: View {
     @State private var manageGroups = false
     @State private var newGroup = ""
     @FocusState private var searchFocused: Bool
-    @AppStorage("clipCopyOnClick") private var copyOnClick = true
-    @AppStorage("clipCloseAfterAction") private var closeAfterAction = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -94,11 +92,7 @@ struct ClipboardPanel: View {
                     ForEach(ClipMode.allCases, id: \.self) { Text($0.title).tag($0) }
                 }.frame(width: 195)
             }.padding(.horizontal, 16).padding(.top, 12)
-            HStack {
-                Text(controller.message).lineLimit(2)
-                Spacer(minLength: 8)
-                Text(copyOnClick ? (closeAfterAction ? "单击拷贝并关闭" : "单击拷贝") : "单击选择 · 回车拷贝")
-            }.font(.caption).foregroundStyle(.secondary).padding(12)
+            ClipboardStatusBar(controller: controller)
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .disabled(controller.loading)
@@ -108,7 +102,7 @@ struct ClipboardPanel: View {
             if !controller.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             }
-            await controller.reload()
+            await controller.reload(searchOnly: true)
         }
         .onChange(of: controller.section) { controller.selected = controller.visible.first?.id }
         .onChange(of: controller.group) { controller.selected = controller.visible.first?.id }
@@ -217,6 +211,21 @@ struct ClipboardPanel: View {
             controller.selected = item.id
             Task { await controller.loadDetail(); guard controller.selected == item.id, let detail = controller.detail else { return }; replyText = detail.plainText; controller.clearDetail(); replyEditor = true }
         } else { replyEditor = true }
+    }
+}
+
+/// 采集提示更新只刷新状态栏，不使整个面板重新求值。
+private struct ClipboardStatusBar: View {
+    let controller: ClipboardController
+    @AppStorage("clipCopyOnClick") private var copyOnClick = true
+    @AppStorage("clipCloseAfterAction") private var closeAfterAction = true
+
+    var body: some View {
+        HStack {
+            Text(controller.message).lineLimit(2)
+            Spacer(minLength: 8)
+            Text(copyOnClick ? (closeAfterAction ? "单击拷贝并关闭" : "单击拷贝") : "单击选择 · 回车拷贝")
+        }.font(.caption).foregroundStyle(.secondary).padding(12)
     }
 }
 

@@ -24,7 +24,19 @@ import Carbon
     private var applyingSnapshot = false
     private var reloadTask: Task<Void, Never>?
     private var reloadRequested = false
+    /// 搜索快照复用：纯搜索只在快照有效时跳过全表解码；任何写入使快照失效并累积完整刷新要求。
+    private var dataVersion = 0
+    private var searchSnapshotValid = false
+    private var fullReloadPending = false
+    private var searchGeneration = 0
+    private func markDataChanged() {
+        dataVersion += 1
+        searchSnapshotValid = false
+    }
     private var db: ClipboardStore?
+    /// 共享的首次初始化任务：所有等待者等同一任务，清理由该任务自己执行一次，
+    /// 避免失败重试时旧等待者的 defer 清掉新任务。
+    private var databaseTask: Task<ClipboardStore, Error>?
     private let directory: URL
     let defaults: UserDefaults
     private let board: NSPasteboard
@@ -75,11 +87,22 @@ import Carbon
             (section != "收藏" || $0.favorite) && (section != "历史" || !$0.reply)
         }
     }
-    private func database() throws -> ClipboardStore {
+    /// 首次访问在后台初始化（旧库迁移含逐行解码，不阻塞主线程）；成功后复用连接，
+    /// 失败清除在途状态允许重试。等待者取消不影响迁移本身。
+    private func database() async throws -> ClipboardStore {
         if let db { return db }
-        let store = try ClipboardStore(directory: directory)
-        db = store
-        return store
+        if let databaseTask { return try await databaseTask.value }
+        let directory = directory
+        let task = Task { @MainActor in
+            defer { databaseTask = nil }
+            let store = try await Task.detached {
+                try ClipboardStore(directory: directory)
+            }.value
+            db = store
+            return store
+        }
+        databaseTask = task
+        return try await task.value
     }
     func start() {
         guard !started else { return }
@@ -136,12 +159,15 @@ import Carbon
         guard !excluded(source.bundle, key: "clipExcluded") else { return }
         do {
             guard let payload = try ClipboardCapture.read(board) else { return }
-            let db = try database(), policy = policy, name = source.name
+            // AppKit 读取在主线程完成，policy/来源在等待数据库前快照。
+            let policy = policy, name = source.name
             captureInFlight = true
             Task {
                 defer { captureInFlight = false }
                 do {
+                    let db = try await database()
                     _ = try await Task.detached { try db.capture(payload, source: name, policy: policy) }.value
+                    markDataChanged()
                     if isPanelVisible { await reload() }
                     message = "已记录 · \(name)"
                 } catch { message = error.localizedDescription }
@@ -149,29 +175,64 @@ import Carbon
         } catch { message = error.localizedDescription }
     }
     /// 同时只允许一个读取任务；排队请求合并为最新查询，避免占满数据库锁。
-    func reload() async {
+    /// `searchOnly` 仅在快照有效时跳过全表解码，只重新匹配；普通 reload、快照失效
+    /// 或完整刷新要求存在时始终完整刷新，不把在途完整刷新降级为只读 ID。
+    func reload(searchOnly: Bool = false) async {
         guard !Task.isCancelled else { return }
         reloadGeneration += 1
         reloadRequested = true
+        if searchOnly, searchSnapshotValid {
+            searchGeneration += 1
+        } else {
+            fullReloadPending = true
+            searchSnapshotValid = false
+        }
         if let reloadTask { await reloadTask.value; return }
         let task = Task { @MainActor in
             defer { reloadTask = nil }
             while reloadRequested {
                 reloadRequested = false
-                let generation = reloadGeneration, search = query
-                do {
-                    let db = try database()
-                    let result = try await Task.detached {
-                        (try db.list(), try db.groups(), search.isEmpty ? Set<UUID>() : try db.matchingIDs(search))
-                    }.value
-                    guard generation == reloadGeneration, query == search else { continue }
-                    applyingSnapshot = true
-                    items = result.0; groups = result.1; matched = result.2
-                    applyingSnapshot = false
-                    rebuildVisible()
-                    if selected == nil || !visible.contains(where: { $0.id == selected }) { selected = visible.first?.id }
-                } catch {
-                    if generation == reloadGeneration { message = error.localizedDescription }
+                if fullReloadPending {
+                    fullReloadPending = false
+                    let generation = reloadGeneration, search = query, version = dataVersion
+                    do {
+                        let db = try await database()
+                        // 初始化等待可能跨越多次 stop/show：失效后不再提交这次查询。
+                        guard generation == reloadGeneration, !Task.isCancelled else { continue }
+                        let result = try await Task.detached {
+                            (try db.list(), try db.groups(), search.isEmpty ? Set<UUID>() : try db.matchingIDs(search))
+                        }.value
+                        // 写入使版本变化：旧版本结果丢弃，循环消费新请求再刷新。
+                        guard generation == reloadGeneration, query == search, version == dataVersion else { continue }
+                        applyingSnapshot = true
+                        items = result.0; groups = result.1; matched = result.2
+                        applyingSnapshot = false
+                        searchSnapshotValid = true
+                        rebuildVisible()
+                        if selected == nil || !visible.contains(where: { $0.id == selected }) { selected = visible.first?.id }
+                    } catch {
+                        searchSnapshotValid = false
+                        if generation == reloadGeneration { message = error.localizedDescription }
+                    }
+                } else {
+                    let generation = reloadGeneration, search = query, searchGen = searchGeneration
+                    do {
+                        let db = try await database()
+                        guard generation == reloadGeneration, !Task.isCancelled else { continue }
+                        let matchedIDs = try await Task.detached {
+                            search.isEmpty ? Set<UUID>() : try db.matchingIDs(search)
+                        }.value
+                        // 快照在等待期间被写入失效或被新搜索取代时不发布。
+                        guard searchGen == searchGeneration, generation == reloadGeneration,
+                              query == search, searchSnapshotValid else { continue }
+                        applyingSnapshot = true
+                        matched = matchedIDs
+                        applyingSnapshot = false
+                        rebuildVisible()
+                        if selected == nil || !visible.contains(where: { $0.id == selected }) { selected = visible.first?.id }
+                    } catch {
+                        if generation == reloadGeneration { message = error.localizedDescription }
+                    }
                 }
             }
         }
@@ -190,7 +251,8 @@ import Carbon
         let generation = detailGeneration
         guard let id = selected else { return }
         do {
-            let db = try database()
+            let db = try await database()
+            guard generation == detailGeneration, !Task.isCancelled, selected == id else { return }
             let result = try await Task.detached {
                 let payload = try db.payload(id)
                 let image = try payload.thumbnail()
@@ -204,7 +266,7 @@ import Carbon
     func pin(_ id: UUID) {
         Task {
             do {
-                let db = try database()
+                let db = try await database()
                 let payload = try await Task.detached { try db.payload(id) }.value
                 try payload.validate()
                 guard payload.kind == .image,
@@ -215,17 +277,17 @@ import Carbon
     }
     func work(_ operation: @escaping @Sendable (ClipboardStore) throws -> Void, onSuccess: @escaping () -> Void = {}) {
         guard !loading else { return }
-        do {
-            let db = try database()
-            loading = true
-            Task {
-                defer { loading = false }
-                do {
-                    try await Task.detached { try operation(db) }.value
-                    await reload(); message = "操作已完成"; onSuccess()
-                } catch { message = error.localizedDescription }
-            }
-        } catch { message = error.localizedDescription }
+        // 等待数据库初始化前就占用 loading，defer 覆盖初始化失败路径。
+        loading = true
+        Task {
+            defer { loading = false }
+            do {
+                let db = try await database()
+                try await Task.detached { try operation(db) }.value
+                markDataChanged()
+                await reload(); message = "操作已完成"; onSuccess()
+            } catch { message = error.localizedDescription }
+        }
     }
     func delete(_ ids: Set<UUID>) {
         guard !ids.isEmpty else { return }
@@ -279,11 +341,12 @@ import Carbon
         Task {
             defer { copying = false }
             do {
-                let db = try database()
+                let db = try await database()
                 let payload = try await Task.detached { try db.payload(id).transformed(mode: mode) }.value
                 try ClipboardCapture.write(payload, to: board)
                 lastChange = board.changeCount
                 let updated = try await Task.detached { try db.markUsed(id) }.value
+                markDataChanged()
                 let needsReload = reloadTask != nil || !items.contains(where: { $0.id == id })
                 // 打开面板时的旧快照不能覆盖刚提交的最近使用顺序。
                 invalidateReload()
