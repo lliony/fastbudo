@@ -1,7 +1,7 @@
 ---
 title: FastBudo 架构
 status: active
-last_updated: 2026-11-09
+last_updated: 2026-11-19
 ---
 
 # FastBudo 架构
@@ -32,7 +32,7 @@ flowchart LR
 | 版本更新 | [UpdateChecker.swift](App/UpdateChecker.swift)、[UpdateInstaller.swift](App/UpdateInstaller.swift)：正式版检查、发布包校验、同卷替换与重启 |
 | 登录项 | [LoginItem.swift](App/LoginItem.swift)：通过 `SMAppService.mainApp` 管理，状态以系统为准 |
 | Finder 入口 | [FinderSync.swift](FinderExtension/FinderSync.swift)、[FinderRequest.swift](Shared/FinderRequest.swift)：菜单快照、请求传递与校验 |
-| 新建 | [NewItem.swift](App/NewItem.swift)、[FinderRename.swift](App/FinderRename.swift)、[NewItemTypes.swift](Shared/NewItemTypes.swift)：排他创建、原地重命名与常用后缀 |
+| 新建 | [NewItem.swift](App/NewItem.swift)、[AppDelegate.swift](App/AppDelegate.swift)、[NewItemTypes.swift](Shared/NewItemTypes.swift)：创建前命名、排他创建与常用后缀 |
 | 归档调度 | [ArchiveModel.swift](App/ArchiveModel.swift)：串行任务、进度、取消、重试与展开确认 |
 | 归档执行 | [ArchiveEngine.swift](App/ArchiveEngine.swift)、[ArchiveFiles.swift](App/ArchiveFiles.swift)：快照、子进程、文件复制及输出提交 |
 | 原生桥接 | [ArchiveBridge.cpp](Native/ArchiveBridge.cpp)：结构化枚举、安全条目校验与解压 |
@@ -46,7 +46,7 @@ flowchart LR
 
 Finder 扩展处于独立沙箱进程，只构造菜单和请求，不执行压缩。菜单 tag 映射到扩展内部的请求快照。文件 URL 放入专用 `NSPasteboard`，`fastbudo://compress|create` 仅传递粘贴板名称与动作参数。主应用验证 scheme、host、参数唯一性及本地文件 URL；新建请求必须只有一个目标目录。系统“服务”经 [ServicesProvider.swift](App/ServicesProvider.swift) 和 [ServiceInput.swift](App/ServiceInput.swift) 进入归档流程。
 
-常用新建后缀通过本机分布式通知同步，扩展独立缓存配置；不是共享数据库。选择项必须有共同父目录，跨目录搜索结果不猜测新建位置。创建任务在后台使用排他文件操作，遇重名自动编号，不覆盖已有内容。Finder 重命名仍在主线程进行有界 AX 遍历，确认唯一目标与前台 Finder 进程后触发回车；需要用户授予辅助功能权限。
+常用新建后缀通过本机分布式通知同步，扩展独立缓存配置；不是共享数据库。选择项必须有共同父目录，跨目录搜索结果不猜测新建位置。创建任务在后台使用排他文件操作，遇重名自动编号，不覆盖已有内容。命名使用非激活浮窗，窗口单独接收键盘输入，确认或取消时关闭。
 
 ## 归档数据流与安全边界
 

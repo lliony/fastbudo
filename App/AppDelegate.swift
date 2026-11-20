@@ -6,13 +6,13 @@ import SwiftUI
     let clipboard: ClipboardController
     let screenshot = ScreenshotController()
     private let requestTermination: @MainActor () -> Void
-    private let revealNewItem: @MainActor (URL) -> Void
+    private let promptNewItemName: @MainActor (String, Bool) async -> String?
     override convenience init() { self.init(clipboard: ClipboardController()) }
-    init(clipboard: ClipboardController, revealNewItem: @escaping @MainActor (URL) -> Void = FinderRename.revealAndRename,
+    init(clipboard: ClipboardController, promptNewItemName: @escaping @MainActor (String, Bool) async -> String? = AppDelegate.askNewItemName,
          requestTermination: @escaping @MainActor () -> Void = { NSApp.terminate(nil) }) {
         self.requestTermination = requestTermination
         self.clipboard = clipboard
-        self.revealNewItem = revealNewItem
+        self.promptNewItemName = promptNewItemName
         super.init()
     }
     private(set) var settingsWindow: NSWindow?
@@ -147,7 +147,7 @@ import SwiftUI
             do {
                 let request = try FinderRequest.read(url)
                 if request.action == "create" {
-                    createItem(in: request.files[0], type: request.format)
+                    Task { await createItem(in: request.files[0], type: request.format) }
                 } else if let format = ArchiveFormat(rawValue: request.format) {
                     model.compress(request.files, as: format)
                 }
@@ -161,23 +161,89 @@ import SwiftUI
         let archives = urls.filter(\.isFileURL)
         if !archives.isEmpty { model.open(archives) }
     }
-    func createItem(in directory: URL, type: String) {
+    func createItem(in directory: URL, type: String) async {
         let folder = type == "folder"
-        let name = folder ? "新建文件夹" : "未命名.\(type == "custom" ? "txt" : type)"
-        Task {
-            do {
-                let result = try await Task.detached(priority: .userInitiated) {
-                    try NewItem.create(in: directory, name: name, folder: folder)
-                }.value
-                revealNewItem(result)
-            } catch {
-                let alert = NSAlert()
-                alert.messageText = "无法创建"
-                alert.informativeText = "请检查文件名及目标文件夹的写入权限。\n\(error.localizedDescription)"
-                NSApp.activate()
-                alert.runModal()
+        let suffix = type == "custom" ? "txt" : type
+        let defaultName = folder ? "新建文件夹" : "未命名.\(suffix)"
+        guard let input = await promptNewItemName(defaultName, folder) else { return }
+        let enteredName = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = !folder && type != "custom" && !enteredName.isEmpty && !enteredName.hasSuffix(".")
+            && (enteredName as NSString).pathExtension.isEmpty ? "\(enteredName).\(suffix)" : enteredName
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                _ = try NewItem.create(in: directory, name: name, folder: folder)
+            }.value
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "无法创建"
+            alert.informativeText = "请检查文件名及目标文件夹的写入权限。\n\(error.localizedDescription)"
+            _ = Self.runNewItemModal(alert.window) { alert.runModal() }
+        }
+    }
+
+    private static func askNewItemName(defaultName: String, folder: Bool) async -> String? {
+        let panel = NewItemNamePanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 94),
+                                     styleMask: [.titled, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.level = .floating
+        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        panel.title = folder ? "新建文件夹" : "新建文件"
+        let field = NSTextField(string: defaultName)
+        field.setAccessibilityLabel("名称")
+
+        let cancel = NSButton(title: "取消", target: panel, action: #selector(NewItemNamePanel.cancel))
+        cancel.keyEquivalent = "\u{1b}"
+        let create = NSButton(title: "创建", target: panel, action: #selector(NewItemNamePanel.confirm))
+        create.keyEquivalent = "\r"
+        let buttons = NSStackView(views: [cancel, create])
+        buttons.spacing = 8
+        let stack = NSStackView(views: [field, buttons])
+        stack.orientation = .vertical
+        stack.alignment = .trailing
+        stack.spacing = 12
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let content = NSView()
+        panel.contentView = content
+        content.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16),
+            stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+            field.widthAnchor.constraint(equalTo: stack.widthAnchor)
+        ])
+        panel.initialFirstResponder = field
+        panel.defaultButtonCell = create.cell as? NSButtonCell
+        let pointer = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) }) {
+            let area = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(x: area.midX - panel.frame.width / 2,
+                                         y: area.midY - panel.frame.height / 2))
+        } else {
+            panel.center()
+        }
+        return await withCheckedContinuation { continuation in
+            panel.onResponse = { confirmed in
+                panel.makeFirstResponder(nil)
+                let name = confirmed ? field.stringValue : nil
+                panel.close()
+                continuation.resume(returning: name)
+            }
+            panel.orderFrontRegardless()
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private static func runNewItemModal(_ window: NSWindow, _ run: () -> NSApplication.ModalResponse) -> NSApplication.ModalResponse {
+        let previousApp = NSWorkspace.shared.frontmostApplication
+        NSApp.activate()
+        defer {
+            window.orderOut(nil)
+            if NSApp.isActive, let previousApp, previousApp != .current {
+                previousApp.activate(options: [])
             }
         }
+        return run()
     }
 
     func applicationWillTerminate(_ notification: Notification) { clipboard.stop(); screenshot.stop() }
@@ -189,5 +255,19 @@ import SwiftUI
         alert.informativeText = "请先取消任务，等待临时文件清理完成后退出。"
         alert.runModal()
         return .terminateCancel
+    }
+}
+
+
+private final class NewItemNamePanel: NSPanel {
+    var onResponse: ((Bool) -> Void)?
+
+    @objc func confirm() { finish(confirmed: true) }
+    @objc func cancel() { finish(confirmed: false) }
+
+    private func finish(confirmed: Bool) {
+        let response = onResponse
+        onResponse = nil
+        response?(confirmed)
     }
 }

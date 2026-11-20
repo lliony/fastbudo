@@ -1,6 +1,5 @@
 import SwiftUI
 import FinderSync
-import ApplicationServices
 
 @main
 struct FastBudoApp: App {
@@ -85,7 +84,6 @@ struct PreferencesView: View {
     @State private var page = "通用"
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var finderEnabled = false
-    @State private var renameEnabled = false
     @State private var loginItemEnabled = false
     @State private var loginItemNeedsApproval = false
     @State private var loginItemError: String?
@@ -199,19 +197,9 @@ struct PreferencesView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                             LabeledContent("菜单中显示", value: NewItemTypes.parse(newFileTypes).joined(separator: "、"))
                         }
-                        SettingsSection("Finder 原地重命名") {
-                            if renameEnabled {
-                                Label("Finder 原地重命名 · 已启用", systemImage: "checkmark.circle.fill")
-                                    .foregroundStyle(PreferencesPalette.primary)
-                            } else {
-                                Button("允许 Finder 原地重命名…") { FinderRename.requestPermission() }
-                            }
-                            Text("需要在系统设置 → 隐私与安全性 → 辅助功能中允许 FastBudo。未授权时会选中新项目，可手动按回车改名。")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
                         SettingsSection("创建规则") {
                             Text("在 Finder 当前文件夹的空白处右键 → FastBudo 新建。")
-                            Text("创建后直接在 Finder 中修改名称。回车确认，Esc 保留默认名；重名自动编号。")
+                            Text("创建前可编辑预填名称。回车创建，Esc 取消；重名自动编号。")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
 
@@ -383,7 +371,6 @@ struct PreferencesView: View {
     private func refreshEnabledStates() {
         // 每次返回应用重新读取系统状态，避免撤销授权后仍显示已启用。
         finderEnabled = FIFinderSyncController.isExtensionEnabled
-        renameEnabled = AXIsProcessTrusted()
         let loginItemStatus = LoginItem.status
         loginItemEnabled = loginItemStatus == .enabled
         loginItemNeedsApproval = loginItemStatus == .requiresApproval

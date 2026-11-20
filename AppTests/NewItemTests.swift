@@ -54,55 +54,64 @@ struct FinderNewItemDestinationTests {
 
 
 @MainActor struct NewItemFinderTests {
-    @Test func createsBeforeFinderRenameWithoutPrompt() async throws {
+    @Test func modelessPromptCreatesWithItsDefaultButton() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let delegate = AppDelegate()
+        let request = Task { await delegate.createItem(in: root, type: "folder") }
+        let deadline = ContinuousClock.now + .seconds(2)
+        var panel: NSPanel?
+        repeat {
+            panel = NSApp.windows.compactMap { $0 as? NSPanel }
+                .first { $0.title == "新建文件夹" && $0.isVisible }
+            if panel == nil { try await Task.sleep(for: .milliseconds(10)) }
+        } while panel == nil && ContinuousClock.now < deadline
+
+        let prompt = try #require(panel)
+        #expect(NSApp.modalWindow == nil)
+        #expect(prompt.styleMask.contains(.nonactivatingPanel))
+        #expect(prompt.level == .floating)
+        let button = try #require(prompt.defaultButtonCell?.controlView as? NSButton)
+        button.performClick(nil)
+        await request.value
+        #expect(!prompt.isVisible)
+        #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("新建文件夹").path))
+    }
+
+    @Test func promptsBeforeCreatingAndHonorsCancellation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let manager = FileManager.default
+        try manager.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let board = NSPasteboard.withUniqueName()
         let suite = "FastBudoTests.NewItem.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
-        let board = NSPasteboard.withUniqueName()
         let clipboard = ClipboardController(defaults: defaults, board: board)
-        var revealed: [URL] = []
-        let delegate = AppDelegate(clipboard: clipboard, revealNewItem: { revealed.append($0) })
         defer { clipboard.stop(); board.releaseGlobally(); defaults.removePersistentDomain(forName: suite) }
-        for (type, expected) in [("txt", "未命名.txt"), ("md", "未命名.md"), ("folder", "新建文件夹"), ("custom", "未命名 2.txt")] {
-            var prompted = false
-            let timer = Timer(timeInterval: 0.05, repeats: false) { _ in
-                MainActor.assumeIsolated {
-                    prompted = true
-                    NSApp.abortModal()
-                }
-            }
-            RunLoop.main.add(timer, forMode: .modalPanel)
-            let count = revealed.count
-            delegate.createItem(in: root, type: type)
-            #expect(revealed.count == count)
-            let deadline = Date().addingTimeInterval(5)
-            while revealed.count == count && Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-            timer.invalidate()
-            #expect(!prompted)
-            #expect(revealed.last?.lastPathComponent == expected)
-            #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent(expected).path))
-        }
-    }
-}
+        var enteredName: String?
+        var offeredName: String?
+        let delegate = AppDelegate(clipboard: clipboard, promptNewItemName: { defaultName, _ in
+            offeredName = defaultName
+            return enteredName
+        })
+        await delegate.createItem(in: root, type: "folder")
+        #expect(offeredName == "新建文件夹")
+        #expect(try manager.contentsOfDirectory(atPath: root.path).isEmpty)
 
+        enteredName = "自定义目录"
+        await delegate.createItem(in: root, type: "folder")
+        let folder = root.appendingPathComponent("自定义目录")
+        #expect(try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true)
 
-@MainActor struct FinderRenameTests {
-    @Test func onlyRenamesTheExactSingleSelection() {
-        let target = URL(fileURLWithPath: "/tmp/new-item/未命名.txt")
-        #expect(FinderRename.matches([target], target: target))
-        #expect(!FinderRename.matches([], target: target))
-        #expect(!FinderRename.matches([URL(fileURLWithPath: "/tmp/other/未命名.txt")], target: target))
-        #expect(!FinderRename.matches([target, URL(fileURLWithPath: "/tmp/new-item/other.txt")], target: target))
-    }
-    // 本地创建的是 /tmp 下的真实文件，Finder 报告可能带 /private/tmp 前缀与尾斜杠；现有路径经符号链接解析后视为同一目标。
-    @Test func canonicalizesSymlinksAndTrailingSlashBeforeComparing() throws {
-        let root = FileManager.default.temporaryDirectory
-        let file = try NewItem.create(in: root, name: "未命名.txt", folder: false)
-        defer { try? FileManager.default.removeItem(at: file) }
-        let canonical = root.resolvingSymlinksInPath().appendingPathComponent(file.lastPathComponent)
-        #expect(FinderRename.equivalent(file, to: canonical))
-        #expect(FinderRename.equivalent(root, to: URL(fileURLWithPath: root.path + "/", isDirectory: true)))
+        enteredName = "笔记"
+        await delegate.createItem(in: root, type: "md")
+        #expect(offeredName == "未命名.md")
+        #expect(manager.fileExists(atPath: root.appendingPathComponent("笔记.md").path))
+
+        enteredName = "清单.json"
+        await delegate.createItem(in: root, type: "custom")
+        #expect(offeredName == "未命名.txt")
+        #expect(manager.fileExists(atPath: root.appendingPathComponent("清单.json").path))
     }
 }

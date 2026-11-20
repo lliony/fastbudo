@@ -1,12 +1,16 @@
 ---
 title: 变更日志
 status: active
-last_updated: 2026-11-18
+last_updated: 2026-11-20
 ---
 
 # 变更日志
 
 记录用户可感知的变化与发布限制。构建方式见 [README](README.md)，实现说明见 [架构文档](ARCHITECTURE.md)，完整记录见 [文档索引](docs/README.md)。
+
+## 未发布
+
+- FastBudo 新建文件或文件夹时先弹窗输入名称，预填默认值。确认后创建，取消时不创建，移除 Finder 原地重命名。命名窗口在鼠标所在屏幕浮动显示，单独接收输入，避免将后台的 FastBudo 设置页带到前台。
 
 ## 0.0.13 — 2026-11-18
 

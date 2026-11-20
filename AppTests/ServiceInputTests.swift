@@ -51,6 +51,21 @@ import Testing
         #expect(FinderRequest.url(board: board.name.rawValue, format: "txt", action: "delete") == nil)
     }
 
+    @Test func newItemDirectoryMetadataIsValidatedWithoutTransferringAFile() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let format = FinderRequest.creationDirectoryType
+        let url = try #require(FinderRequest.url(board: board.name.rawValue, format: "txt", action: "create"))
+        let directory = URL(fileURLWithPath: "/tmp/中文 #1", isDirectory: true)
+        #expect(FinderRequest.write([directory], action: "create", to: board))
+        #expect(board.types == [format])
+        #expect(try FinderRequest.read(url).files == [directory])
+        for invalid in ["file://remote/tmp/", "file:relative", "file:///tmp/%00", "https://example.com/"] {
+            board.setString(invalid, forType: format)
+            #expect(throws: FinderRequest.Invalid.self) { try FinderRequest.read(url) }
+        }
+    }
+
     @Test func rejectsMalformedAndNonFileRequests() throws {
         #expect(throws: (any Error).self) { try FinderRequest.read(URL(string: "https://compress?format=7z&board=test")!) }
         #expect(FinderRequest.url(board: "test", format: "rar") == nil)

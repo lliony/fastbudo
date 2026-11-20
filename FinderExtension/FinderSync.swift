@@ -69,7 +69,7 @@ final class FinderSync: FIFinderSync {
 
     private func send(_ files: [URL], value: String, action: String) {
         let board = NSPasteboard.withUniqueName()
-        guard board.writeObjects(files.map { $0 as NSURL }),
+        guard FinderRequest.write(files, action: action, to: board),
               let request = FinderRequest.url(board: board.name.rawValue, format: value, action: action) else {
             board.releaseGlobally()
             return

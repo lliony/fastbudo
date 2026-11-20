@@ -3,6 +3,7 @@ import AppKit
 /// 只通过专用剪贴板传递本地选择，URL 不携带文件路径或密码。
 enum FinderRequest {
     static let formats = ["zip", "7z", "tar.gz"]
+    static let creationDirectoryType = NSPasteboard.PasteboardType("local.fastbudo.creation-directory")
     enum Invalid: Error { case request }
 
     static func url(board: String, format: String, action: String = "compress") -> URL? {
@@ -12,6 +13,15 @@ enum FinderRequest {
         components.host = action
         components.queryItems = [URLQueryItem(name: "board", value: board), URLQueryItem(name: "format", value: format)]
         return components.url
+    }
+
+    static func write(_ files: [URL], action: String, to board: NSPasteboard) -> Bool {
+        if action == "create" {
+            // 新建只传目标位置；public.file-url 会要求沙箱扩展为目录签发访问凭据。
+            guard files.count == 1, files[0].isFileURL else { return false }
+            return board.setString(files[0].absoluteString, forType: creationDirectoryType)
+        }
+        return board.writeObjects(files.map { $0 as NSURL })
     }
 
     /// 在选择项旁边新建；搜索结果跨目录时不猜测目标位置。
@@ -38,6 +48,15 @@ enum FinderRequest {
               let format = items.first(where: { $0.name == "format" })?.value,
               self.url(board: name, format: format, action: action) != nil else { throw Invalid.request }
         let board = NSPasteboard(name: NSPasteboard.Name(name))
+        if action == "create", let raw = board.string(forType: creationDirectoryType) {
+            guard raw.utf8.count <= 16_384,
+                  let location = URLComponents(string: raw), location.scheme == "file",
+                  (location.host ?? "").isEmpty || location.host == "localhost",
+                  location.user == nil, location.password == nil, location.port == nil,
+                  location.query == nil, location.fragment == nil, location.path.hasPrefix("/"),
+                  !location.percentEncodedPath.contains("%00"), let directory = location.url else { throw Invalid.request }
+            return ([directory], format, action)
+        }
         guard let files = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL],
               !files.isEmpty, files.allSatisfy({ $0.isFileURL && $0.host.map { $0.isEmpty || $0 == "localhost" } != false }) else {
             throw Invalid.request
