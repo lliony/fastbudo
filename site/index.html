@@ -424,7 +424,8 @@
       if (rel.prerelease || !/^\d+\.\d+\.\d+$/.test(ver) || !gt(ver, BASE)) return;
       document.querySelectorAll('[data-latest]').forEach((el) => {
         if (el.hasAttribute('href')) {
-          el.setAttribute('href', el.getAttribute('href').split('v' + BASE).join(tag));
+          // 路径段 v0.0.13 与文件名 FastBudo-0.0.13-* 都含裸版本号，统一按 ver 替换
+          el.setAttribute('href', el.getAttribute('href').split(BASE).join(ver));
           if (el.hasAttribute('download')) el.setAttribute('download', el.getAttribute('download').split(BASE).join(ver));
         } else {
           el.textContent = el.textContent.split(BASE).join(ver);
