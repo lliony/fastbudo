@@ -139,6 +139,45 @@ import SwiftUI
         #expect(CaptureGeometry.captureRect(CGRect(x: 3000, y: 0, width: 10, height: 10), desktop: desktop, primaryTop: 1080) == nil)
     }
 
+        @Test func windowFrameListExcludesOwnAndSystemLayersWithoutTrapping() {
+        // 状态栏窗口（MenuBarExtra）的 windowNumber 是 2^32，转 CGWindowID 会崩溃：只允许按 Int 比较。
+        let statusBar = 1 << 32
+        let info: [[String: Any]] = [
+            [kCGWindowLayer as String: 0, kCGWindowNumber as String: statusBar, kCGWindowOwnerPID as String: 1,
+             kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": 1920, "Height": 24]],
+            [kCGWindowLayer as String: 25, kCGWindowNumber as String: 7, kCGWindowOwnerPID as String: 1,
+             kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": 1920, "Height": 24]],
+            [kCGWindowLayer as String: 0, kCGWindowNumber as String: 42, kCGWindowOwnerPID as String: 1,
+             kCGWindowBounds as String: ["X": 100, "Y": 100, "Width": 400, "Height": 300]],
+            [kCGWindowLayer as String: 0, kCGWindowNumber as String: 43, kCGWindowOwnerPID as String: 1,
+             kCGWindowBounds as String: ["X": 100, "Y": 100, "Width": 1, "Height": 300]],
+            // 浮动层（AppKit `.floating` 实测 layer 3）的普通应用窗口应参与识别；alpha≈0 的隐藏窗口与菜单栏层不参与。
+            [kCGWindowLayer as String: 3, kCGWindowNumber as String: 44, kCGWindowOwnerPID as String: 1,
+             kCGWindowBounds as String: ["X": 900, "Y": 100, "Width": 200, "Height": 150]],
+            [kCGWindowLayer as String: 0, kCGWindowNumber as String: 45, kCGWindowOwnerPID as String: 1,
+             kCGWindowAlpha as String: 0.0,
+             kCGWindowBounds as String: ["X": 500, "Y": 100, "Width": 200, "Height": 150]],
+            // 覆盖层进程（.accessory，如录屏条/监控插件）的高层窗口铺满全屏也不参与。
+            [kCGWindowLayer as String: 7, kCGWindowNumber as String: 46, kCGWindowOwnerPID as String: 999,
+             kCGWindowBounds as String: ["X": 0, "Y": 0, "Width": 1920, "Height": 1080]],
+        ]
+        let entries = ScreenshotController.normalWindowEntries(info, excluding: [statusBar], primaryTop: 1080) { pid in
+            pid == 999 ? .accessory : .regular
+        }
+        #expect(entries.map(\.frame) == [CGRect(x: 100, y: 1080 - 400, width: 400, height: 300),
+                                         CGRect(x: 900, y: 1080 - 250, width: 200, height: 150)])
+    }
+
+    /// 后台覆盖层铺满全屏时，命中必须落到鼠标下真正可见的普通应用窗口。
+    @Test func windowHitSkipsAccessoryOverlayOnTop() {
+        let overlay = ScreenshotController.WindowEntry(frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
+                                                       layer: 7, policy: .accessory)
+        let app = ScreenshotController.WindowEntry(frame: CGRect(x: 100, y: 100, width: 400, height: 300),
+                                                   layer: 0, policy: .regular)
+        #expect(ScreenshotController.window(at: CGPoint(x: 200, y: 200), in: [overlay, app]) == app.frame)
+        #expect(ScreenshotController.window(at: CGPoint(x: 1800, y: 1000), in: [overlay, app]) == overlay.frame)
+    }
+
     @Test func frozenCropMultipliesCaptureCoordinatesByScale() throws {
         // 200×200 冻结帧 = 主屏 100×100 点 @ 2x；选区相对显示器原点换算并以像素裁出。
         let image = CGSize(width: 200, height: 200)
@@ -208,6 +247,70 @@ import SwiftUI
         let start = window.convertPoint(toScreen: CGPoint(x: 20, y: 30))
         let top = try #require(NSScreen.screens.first).frame.maxY
         #expect(selection.captureRect == CGRect(x: start.x, y: top - start.y - 60, width: 100, height: 60))
+    }
+
+    @Test @MainActor func regionClickSnapsToWindowButDragKeepsUserRect() throws {
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.contentView = nil; panel.close() }
+        let view = RegionSelectionView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        view.screenFrame = CGRect(origin: .zero, size: view.frame.size)
+        panel.contentView = view
+        let candidate = CGRect(x: 0, y: 0, width: 400, height: 300)
+        view.hoverWindow = candidate
+        var finished: (CGRect?, Bool)?
+        var selection: CGRect?
+        // 真实流程由选择器把框选回写到 globalSelection，这里照做。
+        view.onSelection = { selection = $0; view.globalSelection = $0 }
+        view.onFinish = { finished = ($0, $1) }
+        func event(_ type: NSEvent.EventType, _ point: CGPoint, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+                                            windowNumber: panel.windowNumber, context: nil, eventNumber: 1,
+                                            clickCount: 1, pressure: 1))
+        }
+        // 点击（无位移）落在高亮窗口上：整窗成片。
+        view.mouseDown(with: try event(.leftMouseDown, CGPoint(x: 50, y: 50)))
+        view.mouseUp(with: try event(.leftMouseUp, CGPoint(x: 51, y: 50)))
+        #expect(finished?.0 == candidate)
+        #expect(selection == nil)
+
+        // 从同一位置拖出：按用户框选，不再吸附窗口。
+        finished = nil
+        view.hoverWindow = candidate
+        view.mouseDown(with: try event(.leftMouseDown, CGPoint(x: 50, y: 50)))
+        view.mouseDragged(with: try event(.leftMouseDragged, CGPoint(x: 150, y: 120)))
+        view.mouseUp(with: try event(.leftMouseUp, CGPoint(x: 150, y: 120)))
+        let rect = try #require(finished?.0)
+        #expect(rect != candidate)
+        #expect(rect.width == 100 && rect.height == 70)
+    }
+
+    /// 单击空白处（无候选窗口）必须保持等待继续选，不能被当成取消；Control 单击则强制走手动框选语义。
+    @Test @MainActor func clickingEmptyAreaKeepsWaitingAndControlSkipsSnap() throws {
+        let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.borderless], backing: .buffered, defer: false)
+        panel.isReleasedWhenClosed = false
+        defer { panel.contentView = nil; panel.close() }
+        let view = RegionSelectionView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        panel.contentView = view
+        var finished: (CGRect?, Bool)?
+        view.onSelection = { view.globalSelection = $0 }
+        view.onFinish = { finished = ($0, $1) }
+        func event(_ type: NSEvent.EventType, _ point: CGPoint, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+                                            windowNumber: panel.windowNumber, context: nil, eventNumber: 1,
+                                            clickCount: 1, pressure: 1))
+        }
+        // 无候选窗口时单击：不结束选择。
+        view.hoverWindow = nil
+        view.mouseDown(with: try event(.leftMouseDown, CGPoint(x: 40, y: 40)))
+        view.mouseUp(with: try event(.leftMouseUp, CGPoint(x: 40, y: 40)))
+        #expect(finished == nil)
+
+        // 有候选但按住 Control 单击：不吸附窗口，保持等待手动框选。
+        view.hoverWindow = CGRect(x: 0, y: 0, width: 400, height: 300)
+        view.mouseDown(with: try event(.leftMouseDown, CGPoint(x: 40, y: 40), .control))
+        view.mouseUp(with: try event(.leftMouseUp, CGPoint(x: 40, y: 40), .control))
+        #expect(finished == nil)
     }
 
     @Test @MainActor func stoppingCaptureReleasesPendingRegionSelection() async throws {

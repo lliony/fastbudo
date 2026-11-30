@@ -258,9 +258,11 @@ enum CaptureAction: Equatable {
                     // 抓帧读取窗口服务器、不激活本应用，正在显示的右键菜单/浮窗保持原样，冻结帧既是背景（所见即所得）也是出图来源。
                     let frozenFrames = await freezeScreens()
                     guard !stopped, !Task.isCancelled else { return }
+                    let windowsByDisplay = visibleWindowFrames(primaryTop: primaryTop)
                     region = await withCheckedContinuation { continuation in
                         let selector = ScreenshotRegionSelector { continuation.resume(returning: $0) }
                         selector.frozenFrames = frozenFrames
+                        selector.windowsByDisplay = windowsByDisplay
                         regionSelector = selector
                         selector.show()
                     }
@@ -386,6 +388,72 @@ private func freezeScreens(restrictedTo: Set<CGDirectDisplayID>? = nil) async ->
             configuration: config)
     }
 }
+
+/// 遮罩弹出瞬间各屏可见的应用窗口框（AppKit 全局坐标，高层在前），供区域选择未拖动时按鼠标位置自动识别窗口。
+/// 用 CGWindowList 而非 SCShareableContent：后者只给 SCWindow 对象，其 frame 是左上限原点坐标，与选区遮罩的 AppKit 左下原点不同口径。
+@MainActor private func visibleWindowFrames(primaryTop: CGFloat) -> [CGDirectDisplayID: [WindowEntry]] {
+    guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return [:] }
+    let own = Set(NSApp.windows.map(\.windowNumber))
+    // 覆盖层（录屏条、水印、监控插件等）即使有窗口优先级，也不该抢走鼠标下真正的应用窗口。
+    var policies: [pid_t: NSApplication.ActivationPolicy] = [:]
+    let entries = Self.normalWindowEntries(windows, excluding: own, primaryTop: primaryTop) { pid in
+        if let cached = policies[pid] { return cached }
+        let policy = NSRunningApplication(processIdentifier: pid)?.activationPolicy ?? .prohibited
+        policies[pid] = policy
+        return policy
+    }
+    let screens = NSScreen.screens.compactMap { screen in screen.displayID.map { ($0, screen.frame) } }
+    var result: [CGDirectDisplayID: [WindowEntry]] = [:]
+    // 一次遍历窗口，同时归到所有相交的屏；跨屏窗口在两屏都参与识别。
+    for entry in entries {
+        for (id, screenFrame) in screens where screenFrame.intersects(entry.frame) {
+            result[id, default: []].append(entry)
+        }
+    }
+    return result
+}
+
+struct WindowEntry {
+    let frame: CGRect
+    let layer: Int
+    let policy: NSApplication.ActivationPolicy
+}
+
+/// CGWindowList 条目 → 可选窗口（AppKit 全局窗口框 + 层级 + 所属应用策略），高层在前。
+/// `CGWindowID($0.windowNumber)` 不能用于排除：MenuBarExtra 的状态栏窗口 windowNumber 是 2^32，转 CGWindowID(UInt32) 会触发运行时断言崩溃。
+nonisolated static func normalWindowEntries(_ info: [[String: Any]],
+                                             excluding own: Set<Int>,
+                                             primaryTop: CGFloat,
+                                             policy: (pid_t) -> NSApplication.ActivationPolicy) -> [WindowEntry] {
+    info.compactMap { window in
+        guard let layer = window[kCGWindowLayer as String] as? Int, selectableLayers.contains(layer),
+              let number = window[kCGWindowNumber as String] as? Int, !own.contains(number),
+              let pidNumber = window[kCGWindowOwnerPID as String] as? Int,
+              let pid = pid_t(exactly: pidNumber),
+              // 完全透明的窗口（隐藏/淡出）仍报 on-screen，但看不见，不能当候选。
+              (window[kCGWindowAlpha as String] as? Double ?? 1) > 0.01,
+              let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
+              bounds.width >= 2, bounds.height >= 2
+        else { return nil }
+        // 普通应用窗口层照收；更高层只收普通应用（.regular）的窗口，排除后台/覆盖层进程。
+        if layer > 0, policy(pid) != .regular { return nil }
+        return WindowEntry(frame: CGRect(x: bounds.minX, y: primaryTop - bounds.maxY, width: bounds.width, height: bounds.height),
+                           layer: layer,
+                           policy: policy(pid))
+    }
+}
+
+/// 按「最上层普通应用优先」排序识别命中窗口：先取命中的最高层普通应用窗口，没有才退回其它层。
+/// 实测有后台监控进程（activationPolicy = .accessory）铺满全屏的高层窗口，若只按层序取首个命中，
+/// 会把整块屏幕都当成那个看不见的覆盖层，鼠标下真正的窗口永远识别不到。
+nonisolated static func window(at point: CGPoint, in entries: [WindowEntry]) -> CGRect? {
+    entries.first { $0.policy == .regular && $0.frame.contains(point) }?.frame
+        ?? entries.first { $0.frame.contains(point) }?.frame
+}
+
+/// 可被整窗选中的窗口层：0 为普通应用窗口，AppKit `.floating` 实测是 3
+/// （贴图、工具面板、取色器等浮窗），4–8 为其上的面板/模态层。菜单栏(24)、Dock、壁纸等系统层不在其中。
+nonisolated private static let selectableLayers: ClosedRange<Int> = 0...8
 
 /// 聚合各屏冻结帧；失败的屏幕保持缺帧，由既有系统截图路径兜底。
 static func freezeFrames(displayIDs: [CGDirectDisplayID],
