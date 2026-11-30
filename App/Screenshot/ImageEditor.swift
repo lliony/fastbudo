@@ -48,8 +48,9 @@ enum EditorLayout {
     static let inset: CGFloat = 8
     /// 工具条可见边缘与图片边缘的间距；贴角但不与图片像素粘连。
     static let gap: CGFloat = 2
-    static let regularSize = CGSize(width: 296, height: 72)
-    static let compactSize = CGSize(width: 152, height: 92)
+    /// 按钮均为 30pt 命中区、间距 2、四周 padding 6；宽度按单行 13 按钮 / 双行 9+4 按钮推算（含余量）。
+    static let regularSize = CGSize(width: 434, height: 42)
+    static let compactSize = CGSize(width: 306, height: 76)
 
     /// 在给定矩形内等比完整显示图片；不做 1:1 限制，极小图会放大到可用区域。
     static func imageRect(in bounds: CGRect, imageSize: CGSize) -> CGRect {
@@ -65,10 +66,17 @@ enum EditorLayout {
         imageRect.width < regularSize.width || imageRect.height < regularSize.height
     }
 
+    /// 工具条与上方提示/导出横幅的垂直间距。
+    static let bannerSpacing: CGFloat = 6
+    /// 提示/导出横幅高度：caption 行高约 13pt + 上下各 8pt padding（导出横幅的 ProgressView 同量级）。
+    static let bannerHeight: CGFloat = 32
+
     /// 工具条外框尺寸，含四周贴边留白；锚点计算与视图尺寸共用同一口径。
-    static func toolbarSize(compact: Bool) -> CGSize {
+    /// `banner` 为真时额外预留横幅高度：横幅与工具条同在一个 VStack，不预留会把工具条顶出锚点。
+    static func toolbarSize(compact: Bool, banner: Bool = false) -> CGSize {
         let size = compact ? compactSize : regularSize
-        return CGSize(width: size.width + gap * 2, height: size.height + gap * 2)
+        return CGSize(width: size.width + gap * 2,
+                      height: size.height + gap * 2 + (banner ? bannerSpacing + bannerHeight : 0))
     }
 
     /// 工具条锚点与对齐：下方外侧贴图片下缘，上方/重叠时贴图片上/下缘，始终右对齐图片。
@@ -390,15 +398,18 @@ struct ImageEditor: View {
     /// 工具条贴在图片下方外侧并右对齐；屏幕放不下时才翻到上方或重叠进图片。
     private func controlsAnchor(imageRect: CGRect, bounds: CGRect) -> some View {
         let compact = EditorLayout.usesCompactControls(in: imageRect)
-        let size = EditorLayout.toolbarSize(compact: compact)
-        let placement = EditorLayout.toolbarPlacement(imageRect: imageRect, toolbarSize: size, in: bounds)
+        // 有横幅时外框增高，且改为底对齐：工具条保持贴原锚点，横幅向上长，向下不会顶出屏幕。
+        let banner = exporting || notice != nil
+        let size = EditorLayout.toolbarSize(compact: compact, banner: banner)
+        var placement = EditorLayout.toolbarPlacement(imageRect: imageRect, toolbarSize: size, in: bounds)
+        if banner { placement.alignment = placement.alignment == .topTrailing ? .bottomTrailing : .topTrailing }
         return controlsOverlay(imageRect: imageRect)
             .frame(width: size.width, height: size.height, alignment: placement.alignment)
             .position(x: placement.origin.x + size.width / 2, y: placement.origin.y + size.height / 2)
     }
 
     private func controlsOverlay(imageRect: CGRect) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        VStack(alignment: .trailing, spacing: EditorLayout.bannerSpacing) {
             if exporting {
                 ProgressView("正在导出…").padding(8).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 8))
             } else if let notice {
@@ -430,26 +441,34 @@ struct ImageEditor: View {
 
     private var annotationControls: some View {
         Group {
-            Button {
-                model.isAnnotating.toggle()
-                if !model.isAnnotating { options = false }
-            } label: {
-                Image(systemName: "pencil.tip.crop.circle").frame(width: 30, height: 30).contentShape(Rectangle())
-                    .background(model.isAnnotating ? PreferencesPalette.selection : .clear,
-                                in: RoundedRectangle(cornerRadius: 5))
-                    .foregroundStyle(model.isAnnotating ? PreferencesPalette.primary : .primary)
+            // Snipaste 式：各工具独立按钮直接选中，选中即进入标注，不再共用弹层。
+            ForEach(AnnotationTool.allCases, id: \.self) { tool in
+                Button {
+                    if model.tool == tool && model.isAnnotating {
+                        model.isAnnotating = false
+                    } else {
+                        model.select(tool)
+                    }
+                } label: {
+                    Image(systemName: tool.symbol).frame(width: 30, height: 30).contentShape(Rectangle())
+                        .background(model.isAnnotating && model.tool == tool ? PreferencesPalette.selection : .clear,
+                                    in: RoundedRectangle(cornerRadius: 5))
+                        .foregroundStyle(model.isAnnotating && model.tool == tool ? PreferencesPalette.primary : .primary)
+                }
+                    .help("标注：" + tool.rawValue)
+                    .accessibilityLabel("标注工具：" + tool.rawValue)
+                    .accessibilityValue(model.isAnnotating && model.tool == tool ? "已选中" : "未选中")
+                    .disabled(exporting)
             }
-                .help(model.isAnnotating ? "标注 · " + model.tool.rawValue + "；再次点击恢复拖动图片" : "标注工具")
-                .accessibilityLabel("标注工具")
-                .accessibilityValue(model.isAnnotating ? "已选中：" + model.tool.rawValue : "未选中")
-                .disabled(exporting)
+            // 颜色、笔宽、文字边框仍在弹层里调整：工具按钮只做选工具，参数入口单独一个。
             Button { options.toggle() } label: {
-                Image(systemName: model.tool.symbol).frame(width: 30, height: 30).contentShape(Rectangle())
-                    .foregroundStyle(model.isAnnotating ? PreferencesPalette.primary : .primary)
+                Image(systemName: "slider.horizontal.3").frame(width: 30, height: 30).contentShape(Rectangle())
+                    .background(options ? PreferencesPalette.selection : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    .foregroundStyle(options ? PreferencesPalette.primary : .primary)
             }
-                .help("标注工具：" + model.tool.rawValue)
-                .accessibilityLabel("标注工具选项")
-                .accessibilityValue(model.tool.rawValue)
+                .help("标注参数：颜色、笔宽、文字边框")
+                .accessibilityLabel("标注参数")
+                .accessibilityValue(options ? "已展开" : "未展开")
                 .disabled(exporting)
                 .popover(isPresented: $options, arrowEdge: .bottom) { toolOptions }
             Button(action: model.undo) { Image(systemName: "arrow.uturn.backward").frame(width: 30, height: 30).contentShape(Rectangle()) }
@@ -483,27 +502,6 @@ struct ImageEditor: View {
 
     private var toolOptions: some View {
         VStack(alignment: .leading, spacing: 12) {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
-                ForEach(AnnotationTool.allCases, id: \.self) { tool in
-                    Button {
-                        model.select(tool)
-                        options = false
-                    } label: {
-                        VStack(spacing: 5) {
-                            Image(systemName: tool.symbol).font(.title3)
-                            Text(tool.rawValue).font(.caption)
-                        }
-                        .frame(maxWidth: .infinity).padding(.vertical, 10).contentShape(Rectangle())
-                        .foregroundStyle(model.tool == tool ? PreferencesPalette.primary : Color.primary)
-                        .background(model.tool == tool ? PreferencesPalette.selection : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 8))
-                        .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(model.tool == tool ? PreferencesPalette.primary : Color.secondary.opacity(0.2)) }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("标注工具：" + tool.rawValue)
-                    .accessibilityValue(model.tool == tool ? "已选中" : "未选中")
-                }
-            }
             ColorPicker("颜色", selection: $model.color, supportsOpacity: false)
             HStack {
                 Text("笔宽 / 字号")
@@ -520,7 +518,6 @@ struct ImageEditor: View {
                     }
                 }
             }
-            Button("完成") { options = false }.frame(maxWidth: .infinity, alignment: .trailing)
         }.padding(16).frame(width: 280)
             .tint(PreferencesPalette.primary).preferredColorScheme(.light)
             .onExitCommand(perform: closeEditor)

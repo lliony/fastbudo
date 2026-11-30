@@ -153,8 +153,28 @@ enum CacheMutation: CaseIterable {
     }
 
     @Test func compactControlsFollowImageSize() {
-        #expect(!EditorLayout.usesCompactControls(in: CGRect(x: 0, y: 0, width: 400, height: 300)))
+        // 常规工具条约 434pt 宽：宽/高低于它的图片用双行紧凑布局。
+        #expect(!EditorLayout.usesCompactControls(in: CGRect(x: 0, y: 0, width: 500, height: 300)))
         #expect(EditorLayout.usesCompactControls(in: CGRect(x: 0, y: 0, width: 240, height: 120)))
+    }
+
+    /// 独立工具条尺寸必须容纳全部按钮：6 个标注工具 + 参数弹层 + 撤销/重做 + 4 个输出按钮，每个 30pt 命中区加 2pt 间距。
+    @Test func toolbarSizesCoverAllButtons() {
+        let button = CGFloat(30), spacing = CGFloat(2), padding = CGFloat(6)
+        // 单行：6 工具 + 参数 + 撤销重做 + 复制/保存/贴图/关闭 = 13 按钮；常量含少量余量，只需不低于精确值。
+        #expect(EditorLayout.regularSize.width >= 13 * button + 12 * spacing + padding * 2)
+        #expect(EditorLayout.regularSize.height >= button + padding * 2)
+        // 紧凑双行：标注行 9 按钮、输出行 4 按钮，高度容纳两行加行距。
+        #expect(EditorLayout.compactSize.width >= 9 * button + 8 * spacing + padding * 2)
+        #expect(EditorLayout.compactSize.height >= button * 2 + spacing + padding * 2)
+    }
+
+    /// 提示/导出横幅与工具条同在一个 VStack：预留高度必须覆盖横幅，否则贴屏底时会被固定 frame 裁掉。
+    @Test func toolbarSizeReservesBannerHeight() {
+        let plain = EditorLayout.toolbarSize(compact: false)
+        let withBanner = EditorLayout.toolbarSize(compact: false, banner: true)
+        #expect(withBanner.height == plain.height + EditorLayout.bannerSpacing + EditorLayout.bannerHeight)
+        #expect(withBanner.width == plain.width)
     }
 
     @Test func toolbarSitsOutsideImageBottomRight() {
